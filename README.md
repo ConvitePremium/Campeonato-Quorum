@@ -45,9 +45,6 @@ Ao abrir, selecione a modalidade. Os dados de cada opção são mantidos separad
 
 Cadastre os times em **Times**. O calendário gera os confrontos automaticamente e prioriza equipes que estão há mais partidas sem jogar. Ao incluir um time, os confrontos finalizados permanecem, e os pendentes são reorganizados. A ordem é uma heurística, não uma garantia de descanso uniforme em qualquer número de equipes.
 
-No mata-mata direto, novos participantes podem ser encaixados antes do início das semifinais. Se uma preliminar já tiver resultado, o novo time aguarda a fase seguinte; jogos já realizados permanecem registrados. Nos formatos com classificação, a admissão termina quando existe resultado na fase decisiva. A classificação pode ser fechada antes de todos os jogos classificatórios, mediante confirmação; partidas pendentes não contam pontos.
+No mata-mata direto, novos participantes podem ser encaixados antes do início das semifinais. Se uma preliminar já tiver resultado, o novo time aguarda a fase seguinte; jogos já realizados permanecem registrados. Nos formatos com classificação, a admissão termina quando existe resultado na fase decisiva. A classificação é fechada somente após todos os jogos classificatórios.
 
 Os placares são locais ao navegador; exporte backups de cada modalidade. Para hospedar no GitHub Pages, envie index.html, style.css e app.js para a raiz do repositório.
-
-### Correção V4.1
-O botão **+ Cadastrar time** fica disponível permanentemente no cabeçalho, inclusive após preencher os dois grupos. Adicionar novos times mantém os placares realizados e reorganiza os jogos pendentes. A admissão permanece condicionada às regras da fase decisiva.
