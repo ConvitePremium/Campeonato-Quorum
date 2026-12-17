@@ -324,6 +324,54 @@ function playoffModal(key){
 const MODE_NAMES={league:'Pontos corridos + mata-mata',groups:'Grupos A × B + mata-mata',knockout:'Mata-mata direto'};
 function assignGroups(teams){for(const t of teams){if(t.group)continue;const a=teams.filter(x=>x.group==='A').length,b=teams.filter(x=>x.group==='B').length;t.group=a<=b?'A':'B';}}
 function pairKey(a,b){return JSON.stringify([a,b].sort());}
+// Choose as many unique cross-group fixtures as possible, balancing degrees
+// on each side. Played fixtures are immutable and count toward the target.
+function chooseGroupFixtures(done,remaining,target){
+ const a=shuffle(data.teams.filter(t=>t.group==='A')),b=shuffle(data.teams.filter(t=>t.group==='B'));
+ if(!a.length||!b.length)return [];
+ const degree=new Map(data.teams.map(t=>[t.id,0]));
+ done.forEach(g=>{degree.set(g.home,degree.get(g.home)+1);degree.set(g.away,degree.get(g.away)+1);});
+ const indices=new Map([...a,...b].map((t,i)=>[t.id,i+1])),sink=a.length+b.length+1;
+ const graph=Array.from({length:sink+1},()=>[]);
+ function edge(u,v,cap,cost,fixture=null){
+  const f={to:v,rev:graph[v].length,cap,cost,fixture},r={to:u,rev:graph[u].length,cap:0,cost:-cost};
+  graph[u].push(f);graph[v].push(r);return f;
+ }
+ // Marginal costs penalize adding matches to teams that already have more.
+ for(const t of a){const d=degree.get(t.id);for(let i=d;i<Math.min(target,b.length);i++)edge(0,indices.get(t.id),1,i*2+1);}
+ for(const t of b){const d=degree.get(t.id);for(let i=d;i<Math.min(target,a.length);i++)edge(indices.get(t.id),sink,1,i*2+1);}
+ const matches=[];
+ for(const g of shuffle(remaining)){const home=team(g.home),away=team(g.away);if(!home||!away||home.group===away.group)continue;
+  const u=indices.get(home.group==='A'?home.id:away.id),v=indices.get(home.group==='B'?home.id:away.id);
+  matches.push(edge(u,v,1,0,g));
+ }
+ // Successive shortest augmenting paths, including reverse edges.
+ while(true){
+  const dist=Array(graph.length).fill(Infinity),prev=Array(graph.length).fill(null),queued=Array(graph.length).fill(false),q=[0];dist[0]=0;queued[0]=true;
+  for(let head=0;head<q.length;head++){const u=q[head];queued[u]=false;
+   graph[u].forEach((e,i)=>{if(e.cap>0&&dist[u]+e.cost<dist[e.to]){dist[e.to]=dist[u]+e.cost;prev[e.to]=[u,i];if(!queued[e.to]){queued[e.to]=true;q.push(e.to);}}});
+  }
+  if(!prev[sink])break;
+  for(let v=sink;v!==0;){const [u,i]=prev[v],e=graph[u][i];e.cap--;graph[v][e.rev].cap++;v=u;}
+ }
+ const chosen=matches.filter(e=>e.cap===0).map(e=>e.fixture),used=new Set(chosen.map(g=>pairKey(g.home,g.away)));
+ chosen.forEach(g=>{degree.set(g.home,degree.get(g.home)+1);degree.set(g.away,degree.get(g.away)+1);});
+ // If an odd-sized group and an extremely small limit would exclude a team,
+ // give that team one fixture, even if its opponent must play one extra.
+ for(const t of shuffle(data.teams)){
+  if(degree.get(t.id)>0)continue;
+  const options=shuffle(remaining).filter(g=>(g.home===t.id||g.away===t.id)&&!used.has(pairKey(g.home,g.away)));
+  options.sort((x,y)=>degree.get(x.home===t.id?x.away:x.home)-degree.get(y.home===t.id?y.away:y.home));
+  if(options.length){const g=options[0];chosen.push(g);used.add(pairKey(g.home,g.away));degree.set(g.home,degree.get(g.home)+1);degree.set(g.away,degree.get(g.away)+1);}
+ }
+ return chosen;
+}
+function groupScheduleSummary(){
+ if(data.mode!=='groups'||!data.generated)return '';
+ const count=new Map(data.teams.map(t=>[t.id,0]));data.games.forEach(g=>{count.set(g.home,(count.get(g.home)||0)+1);count.set(g.away,(count.get(g.away)||0)+1);});
+ function range(group){const d=data.teams.filter(t=>t.group===group).map(t=>count.get(t.id)||0);if(!d.length)return '0';const lo=Math.min(...d),hi=Math.max(...d);return lo===hi?String(lo):lo+' a '+hi;}
+ return 'Grupo A: '+range('A')+' jogo(s) por time · Grupo B: '+range('B')+' jogo(s) por time. '+(data.limit!==null?'Meta: '+data.limit+'. ':'')+'Todos seguem participando; diferenças de quantidade são permitidas quando os grupos são desiguais.';
+}
 function rebuildSchedule(){
  if(data.mode==='knockout'||!data.generated)return;
  const done=data.games.filter(played),seen=new Set(done.map(g=>pairKey(g.home,g.away))),pending=new Map(data.games.filter(g=>!played(g)).map(g=>[pairKey(g.home,g.away),g])),remaining=[];
@@ -332,7 +380,10 @@ function rebuildSchedule(){
   if(seen.has(key)||(data.mode==='groups'&&a.group===b.group))continue;
   remaining.push(pending.get(key)||{id:uid(),home:a.id,away:b.id,homeScore:null,awayScore:null,date:'',round:'',created:Date.now()});
  }
- if(data.limit!==null){
+ if(data.limit!==null&&data.mode==='groups'){
+  if(!data.teams.some(t=>t.group==='A')||!data.teams.some(t=>t.group==='B'))return false;
+  const chosen=chooseGroupFixtures(done,remaining,data.limit);remaining.splice(0,remaining.length,...chosen);
+ }else if(data.limit!==null){
   const ids=data.teams.map(t=>t.id), degree=new Map(ids.map(id=>[id,0]));
   done.forEach(g=>{degree.set(g.home,degree.get(g.home)+1);degree.set(g.away,degree.get(g.away)+1);});
   const target=data.limit, candidates=shuffle(remaining), chosen=[];
@@ -433,11 +484,11 @@ function knockModal(id){
 
 function shuffle(items){const a=[...items];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 function startSetup(){if(data.started)return;if(data.teams.length<2)return notice('Cadastre pelo menos dois times.',true);data.started=true;if(data.mode==='groups'){data.teams.forEach(t=>t.group=null);assignGroups(shuffle(data.teams));}persist();notice('Campeonato iniciado. Agora gere a tabela de jogos.');}
-function scheduleModal(){if(!data.started)return notice('Inicie o campeonato primeiro.',true);if(data.playoffs||data.knock)return notice('A fase eliminatória já está definida.',true);const n=data.teams.length;
- openModal('Gerar tabela de jogos','Sorteio único e sequência equilibrada. Resultados existentes serão preservados.', '<form id="schedule-form">'+(data.mode==='knockout'?'': '<div class="form-field"><label>Partidas por equipe (vazio = todos os adversários)</label><input id="schedule-limit" type="number" min="1" max="'+(n-1)+'" value="'+(data.limit??'')+'"></div>')+'<div class="form-field"><label>Duração média por partida (minutos, opcional)</label><input id="schedule-minutes" type="number" min="1" max="600" value="'+(data.minutes||'')+'"></div><p id="form-error" class="form-error" hidden></p>'+actions('Gerar tabela')+'</form>');
- $('schedule-form').addEventListener('submit',e=>{e.preventDefault();const limit=$('schedule-limit')?.value?Number($('schedule-limit').value):null,minutes=Number($('schedule-minutes').value)||0;if(limit!==null){if(n*limit%2)return formError('Quantidade impossível: número de times × partidas deve ser par.');if(data.mode==='groups'){const a=data.teams.filter(t=>t.group==='A').length,b=n-a;if(a!==b||limit>Math.min(a,b))return formError('Para jogos cruzados com quantidade igual, os grupos precisam ter o mesmo tamanho e o limite não pode superar o grupo adversário.');}}
- const old={limit:data.limit,minutes:data.minutes,generated:data.generated};Object.assign(data,{limit,minutes,generated:true});if(data.mode==='knockout'){closeModal();startKnock();return;}if(!rebuildSchedule()){Object.assign(data,old);return formError('Não foi possível completar essa configuração sem alterar resultados. Escolha outro limite.');}persist();closeModal();view('games');notice('Tabela gerada.');});}
-function setupUI(){const n=data.teams.length,ko=data.mode==='knockout', total=ko?(n>=4?n:n===2?1:Math.max(0,n-1)):data.games.length+(n>=6?5:0);const fmt=m=>Math.floor(m/60)+'h '+m%60+'min';$('setup-panel').innerHTML='<div class="start-panel"><div><h2>'+(!data.started?'Cadastro de participantes':!data.generated?'Gerar calendário':'Calendário do campeonato')+'</h2><p>'+n+' times cadastrados'+(data.generated?' · '+total+' jogos previstos':'')+(data.minutes&&data.generated?' · '+fmt(total*data.minutes)+' estimados (sem intervalos)':'')+'</p>'+(!ko&&data.generated&&data.minutes?'<p>Classificatória: '+fmt(data.games.length*data.minutes)+' · Fase final: '+fmt((total-data.games.length)*data.minutes)+'</p>':'')+'</div><div class="button-group"><button class="button outline" data-action="new-team">+ Cadastrar time</button>'+(!data.started?'<button class="button primary" data-action="start-setup">Iniciar campeonato</button>':!data.knock&&!data.playoffs?'<button class="button primary" data-action="generate-schedule">'+(data.generated?'Recalcular tabela':'Gerar tabela de jogos')+'</button>':'')+'</div></div>';}
+function scheduleModal(){if(!data.started)return notice('Inicie o campeonato primeiro.',true);if(data.playoffs||data.knock)return notice('A fase eliminatória já está definida.',true);const n=data.teams.length,a=data.teams.filter(t=>t.group==='A').length,b=data.teams.filter(t=>t.group==='B').length,group=data.mode==='groups',max=group?Math.max(a,b):n-1;
+ openModal('Gerar tabela de jogos','Sorteio único e sequência equilibrada. Resultados existentes serão preservados.', '<form id="schedule-form">'+(data.mode==='knockout'?'': '<div class="form-field"><label>Partidas por equipe (vazio = todos os adversários)</label><input id="schedule-limit" type="number" min="1" max="'+max+'" value="'+(data.limit??'')+'"></div>'+(group?'<p class="field-hint">Grupo A: '+a+' times · Grupo B: '+b+' times. A quantidade informada é uma meta. Se os grupos forem desiguais, o sorteio equilibra os jogos sem excluir ninguém e sem repetir adversários.</p>':''))+'<div class="form-field"><label>Duração média por partida (minutos, opcional)</label><input id="schedule-minutes" type="number" min="1" max="600" value="'+(data.minutes||'')+'"></div><p id="form-error" class="form-error" hidden></p>'+actions('Gerar tabela')+'</form>');
+ $('schedule-form').addEventListener('submit',e=>{e.preventDefault();const limit=$('schedule-limit')?.value?Number($('schedule-limit').value):null,minutes=Number($('schedule-minutes').value)||0;if(group&&(!a||!b))return formError('É necessário ter times nos dois grupos.');if(limit!==null){if(!Number.isInteger(limit)||limit<1||limit>max)return formError('Informe uma quantidade entre 1 e '+max+'.');if(!group&&n*limit%2)return formError('Quantidade impossível: número de times × partidas deve ser par.');}
+ const old={limit:data.limit,minutes:data.minutes,generated:data.generated};Object.assign(data,{limit,minutes,generated:true});if(data.mode==='knockout'){closeModal();startKnock();return;}if(!rebuildSchedule()){Object.assign(data,old);return formError('Não foi possível completar essa configuração sem alterar resultados. Escolha outro limite.');}persist();closeModal();view('games');notice(group?'Tabela gerada. '+groupScheduleSummary():'Tabela gerada.');});}
+function setupUI(){const n=data.teams.length,ko=data.mode==='knockout', total=ko?(n>=4?n:n===2?1:Math.max(0,n-1)):data.games.length+(n>=6?5:0);const fmt=m=>Math.floor(m/60)+'h '+m%60+'min';$('setup-panel').innerHTML='<div class="start-panel"><div><h2>'+(!data.started?'Cadastro de participantes':!data.generated?'Gerar calendário':'Calendário do campeonato')+'</h2><p>'+n+' times cadastrados'+(data.generated?' · '+total+' jogos previstos':'')+(data.minutes&&data.generated?' · '+fmt(total*data.minutes)+' estimados (sem intervalos)':'')+'</p>'+(!ko&&data.generated&&data.minutes?'<p>Classificatória: '+fmt(data.games.length*data.minutes)+' · Fase final: '+fmt((total-data.games.length)*data.minutes)+'</p>':'')+(data.mode==='groups'&&data.generated?'<p>'+esc(groupScheduleSummary())+'</p>':'')+'</div><div class="button-group"><button class="button outline" data-action="new-team">+ Cadastrar time</button>'+(!data.started?'<button class="button primary" data-action="start-setup">Iniciar campeonato</button>':!data.knock&&!data.playoffs?'<button class="button primary" data-action="generate-schedule">'+(data.generated?'Recalcular tabela':'Gerar tabela de jogos')+'</button>':'')+'</div></div>';}
 
 const mobileSettings=document.createElement('button');mobileSettings.className='nav-item mobile-settings';mobileSettings.dataset.view='settings';mobileSettings.innerHTML='<span class="nav-icon" aria-hidden="true">⚙</span> Config.';$('nav').append(mobileSettings);
 render();view('overview');chooseMode();if(initialError)notice(initialError,true);

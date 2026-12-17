@@ -48,3 +48,6 @@ Cadastre os times em **Times**. O calendário gera os confrontos automaticamente
 No mata-mata direto, novos participantes podem ser encaixados antes do início das semifinais. Se uma preliminar já tiver resultado, o novo time aguarda a fase seguinte; jogos já realizados permanecem registrados. Nos formatos com classificação, a admissão termina quando existe resultado na fase decisiva. A classificação é fechada somente após todos os jogos classificatórios.
 
 Os placares são locais ao navegador; exporte backups de cada modalidade. Para hospedar no GitHub Pages, envie index.html, style.css e app.js para a raiz do repositório.
+
+## Correção V5.1 – grupos de tamanho diferente
+É possível gerar os jogos com número ímpar de equipes. O número de partidas informado é uma meta; o sorteio maximiza os jogos cruzados únicos até esse limite, equilibrando as quantidades por grupo. Caso uma equipe ficasse sem jogo, o sistema inclui um confronto adicional para ela. Resultados anteriores não são alterados. A classificação continua por pontos dentro de cada grupo, dois primeiros classificados e último no Bostinha.
