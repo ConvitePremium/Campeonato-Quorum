@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#102524">
+<title>Gestão de Campeonato</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar">
+  <div class="brand"><div class="brand-mark" aria-hidden="true"><span>G</span></div><div><strong>GESTÃO</strong><small>DE CAMPEONATO</small></div></div>
+  <div class="nav-caption">CAMPEONATO</div>
+  <nav id="nav" aria-label="Navegação principal">
+    <button class="nav-item active" data-view="overview"><span class="nav-icon" aria-hidden="true">▦</span> Visão geral</button>
+    <button class="nav-item" data-view="table"><span class="nav-icon" aria-hidden="true">≡</span> Classificação</button>
+    <button class="nav-item" data-view="games"><span class="nav-icon" aria-hidden="true">⚽</span> Partidas</button>
+    <button class="nav-item" data-view="teams"><span class="nav-icon" aria-hidden="true">◈</span> Times</button>
+    <button class="nav-item" data-view="stats"><span class="nav-icon" aria-hidden="true">▥</span> Estatísticas</button>
+  </nav>
+  <div class="side-bottom"><div class="nav-caption">GERENCIAMENTO</div>
+  <button class="nav-item" data-view="settings"><span class="nav-icon" aria-hidden="true">⚙</span> Configurações</button>
+  <div class="local-note"><span class="status-dot"></span><div><strong>Salvamento local</strong><small>Dados neste navegador</small></div></div></div>
+</aside>
+<main class="main">
+  <header class="topbar"><div class="topbar-left"><span class="breadcrumb">Campeonato</span><span class="crumb-slash">/</span><span id="breadcrumb">Visão geral</span></div><div class="topbar-right"><span class="save-status" id="save-status"><span class="status-dot"></span> Dados salvos</span><button class="button primary new-game" id="quick-game">+ Nova partida</button></div></header>
+  <div class="content">
+    <div id="notice" class="notice" role="status" hidden></div>
+    <section id="overview" class="view">
+      <div class="page-head"><div><div class="section-label">PAINEL DO CAMPEONATO</div><h1 id="champ-title">Meu Campeonato</h1><p>Acompanhe a classificação, os resultados e o desempenho dos times.</p></div><button class="button outline" data-action="edit-title">⚙ Personalizar</button></div>
+      <div class="metrics" id="metrics"></div>
+      <div class="dashboard-grid">
+        <article class="panel standings-panel"><div class="panel-head"><div><h2>Classificação geral</h2><p>Ordenada por desempenho na competição</p></div><button class="text-button" data-view="table">Ver tabela completa ›</button></div><div id="quick-table"></div></article>
+        <article class="panel recent-panel"><div class="panel-head"><div><h2>Últimas partidas</h2><p>Resultados mais recentes</p></div><button class="text-button" data-view="games">Todas ›</button></div><div id="recent-games"></div></article>
+      </div>
+      <div class="section-head"><div><h2>Destaques da competição</h2><p>Indicadores atualizados a cada resultado registrado.</p></div><button class="text-button" data-view="stats">Todas as estatísticas ›</button></div>
+      <div class="highlights" id="highlights-home"></div>
+      <div id="getting-started"></div>
+    </section>
+    <section id="table" class="view" hidden>
+      <div class="page-head"><div><div class="section-label">DESEMPENHO</div><h1>Classificação</h1><p>Posições e números calculados automaticamente.</p></div><button class="button outline" data-action="csv">↓ Exportar tabela</button></div>
+      <div class="metrics" id="table-metrics"></div>
+      <article class="panel"><div class="panel-head"><div><h2>Tabela geral</h2><p>3 pontos por vitória · 1 por empate · 0 por derrota</p></div><div class="tag"><span class="status-dot"></span> Atualização automática</div></div><div id="full-table"></div><div class="table-notes"><strong>Legenda</strong> P: pontos · J: jogos · V: vitórias · E: empates · D: derrotas · GP: gols pró · GC: gols contra · SG: saldo · APR: aproveitamento. <br><strong>Desempate:</strong> pontos, vitórias, saldo de gols, gols marcados e ordem alfabética.</div></article>
+    </section>
+    <section id="games" class="view" hidden>
+      <div class="page-head"><div><div class="section-label">RESULTADOS</div><h1>Partidas</h1><p>Cadastre jogos, informe os placares ou deixe partidas em aberto.</p></div><button class="button primary" data-action="new-game">+ Nova partida</button></div>
+      <article class="panel"><div class="panel-head wrap"><div><h2>Todos os jogos <span class="count" id="game-count">0</span></h2><p>Edite ou remova resultados a qualquer momento.</p></div><div class="filters"><select id="game-team" aria-label="Filtrar por time"></select><select id="game-status" aria-label="Filtrar situação"><option value="all">Todos os jogos</option><option value="played">Finalizados</option><option value="pending">Pendentes</option></select></div></div><div id="games-list"></div></article>
+    </section>
+    <section id="teams" class="view" hidden>
+      <div class="page-head"><div><div class="section-label">PARTICIPANTES</div><h1>Times</h1><p>Cadastre os times que disputam a competição.</p></div><button class="button primary" data-action="new-team">+ Novo time</button></div>
+      <article class="panel"><div class="panel-head"><div><h2>Times cadastrados <span class="count" id="team-count">0</span></h2><p>O nome e a cor identificam cada participante nas tabelas.</p></div></div><div id="teams-list"></div></article>
+    </section>
+    <section id="stats" class="view" hidden>
+      <div class="page-head"><div><div class="section-label">ANÁLISE</div><h1>Estatísticas</h1><p>Compare o ataque, a defesa e o desempenho de cada time.</p></div><span class="tag">Somente partidas finalizadas</span></div>
+      <div class="highlights" id="highlights-stats"></div>
+      <div class="chart-grid"><article class="panel"><div class="panel-head"><div><h2>Gols marcados</h2><p>Ranking ofensivo · total de gols</p></div><span class="chart-key"><i class="green-dot"></i>Ataque</span></div><div id="attack-chart" class="chart"></div></article>
+      <article class="panel"><div class="panel-head"><div><h2>Gols sofridos</h2><p>Ranking por gols concedidos · maior para menor</p></div><span class="chart-key"><i class="red-dot"></i>Defesa</span></div><div id="defense-chart" class="chart"></div></article></div>
+      <article class="panel"><div class="panel-head"><div><h2>Desempenho por jogo</h2><p>Médias facilitam a comparação quando os times têm números diferentes de partidas.</p></div></div><div id="average-table"></div></article>
+      <div class="section-head"><div><h2>Recordes do campeonato</h2><p>Resultados e desempenho coletivo.</p></div></div>
+      <div class="highlights" id="records"></div>
+    </section>
+    <section id="settings" class="view" hidden>
+      <div class="page-head"><div><div class="section-label">ADMINISTRAÇÃO</div><h1>Configurações</h1><p>Personalize o campeonato e faça cópias de segurança.</p></div></div>
+      <div class="settings-grid">
+        <article class="panel setting-card"><h2>Identidade do campeonato</h2><p>O nome escolhido aparece no painel principal.</p><form id="champ-form"><label for="competition-name">Nome da competição</label><input id="competition-name" required maxlength="80" placeholder="Ex.: Copa dos Amigos"><button class="button primary" type="submit">Salvar nome</button></form></article>
+        <article class="panel setting-card"><h2>Backup dos dados</h2><p>O site funciona sem servidor. Os dados são armazenados neste navegador e dispositivo. Exporte um backup para não perder suas informações ou para transferi-las.</p><div class="button-group"><button class="button outline" data-action="backup">↓ Exportar backup JSON</button><button class="button outline" data-action="import">↑ Importar backup</button><input type="file" accept=".json,application/json" id="import-file" hidden></div></article>
+        <article class="panel setting-card"><h2>Dados de demonstração</h2><p>Carregue um campeonato fictício para experimentar o funcionamento do painel.</p><button class="button outline" data-action="demo">Carregar exemplo</button></article>
+        <article class="panel setting-card danger-panel"><h2>Reiniciar competição</h2><p>Exclui os times e partidas registrados neste navegador. Exporte um backup antes de reiniciar.</p><button class="button danger-button" data-action="reset">Excluir todos os dados</button></article>
+      </div>
+    </section>
+    <footer>Gestão de Campeonato <span>·</span> Estatísticas calculadas localmente</footer>
+  </div>
+</main>
+</div>
+<dialog id="modal"><div class="dialog-head"><div><h2 id="modal-title"></h2><p id="modal-desc"></p></div><button class="icon-button" type="button" id="close-modal" aria-label="Fechar">×</button></div><div id="modal-body"></div></dialog>
+<noscript>Ative o JavaScript para utilizar o painel.</noscript>
+</body>
+</html>

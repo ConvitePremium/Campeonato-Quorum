@@ -1,0 +1,223 @@
+'use strict';
+const KEY='gestao-campeonato-v1';
+const $=id=>document.getElementById(id);
+const EMPTY=()=>({version:1,name:'Meu Campeonato',teams:[],games:[]});
+const palette=['#147d64','#315eaa','#bd4757','#aa7428','#794aa4','#1e8b9d','#454e62','#bf612e','#558c35','#bc4c94'];
+const uid=()=>globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2);
+const esc=x=>String(x??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+const validColor=x=>typeof x==='string' && /^#[0-9a-f]{6}$/i.test(x);
+const validDate=x=>x===''||(/^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(Date.parse(x))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x);
+const isScore=x=>Number.isSafeInteger(x)&&x>=0&&x<=999;
+const played=g=>isScore(g.homeScore)&&isScore(g.awayScore);
+const num=x=>Number(x).toLocaleString('pt-BR',{maximumFractionDigits:2});
+const signed=x=>x>0?'+'+x:String(x);
+const dateLabel=d=>d?d.split('-').reverse().join('/'):'Sem data';
+const fmtDate=d=>d?dateLabel(d):'';
+const roundLabel=g=>g.round.trim()?('Rodada '+esc(g.round)):'Partida';
+function normalize(raw){
+ if(!raw||typeof raw!=='object'||typeof raw.name!=='string'||!raw.name.trim()||raw.name.length>80||!Array.isArray(raw.teams)||!Array.isArray(raw.games))throw Error('Arquivo de backup inválido.');
+ const ids=new Set(), names=new Set();
+ const teams=raw.teams.map(t=>{
+  if(!t||typeof t.id!=='string'||!t.id||ids.has(t.id)||typeof t.name!=='string'||!t.name.trim()||t.name.length>60||names.has(t.name.trim().toLocaleLowerCase('pt-BR'))||!validColor(t.color))throw Error('Há times inválidos ou duplicados.');
+  ids.add(t.id);names.add(t.name.trim().toLocaleLowerCase('pt-BR'));return {id:t.id,name:t.name.trim(),color:t.color};
+ });
+ const gamesSeen=new Set();
+ const games=raw.games.map(g=>{
+  if(!g||typeof g.id!=='string'||!g.id||gamesSeen.has(g.id)||!ids.has(g.home)||!ids.has(g.away)||g.home===g.away||
+     !((g.homeScore===null&&g.awayScore===null)||played(g))||
+     typeof g.round!=='string'||g.round.length>40||typeof g.date!=='string'||!validDate(g.date))throw Error('Há partidas inválidas no backup.');
+  gamesSeen.add(g.id);return {id:g.id,home:g.home,away:g.away,homeScore:g.homeScore,awayScore:g.awayScore,round:g.round,date:g.date,created:Number.isFinite(g.created)?g.created:Date.now()};
+ });
+ return {version:1,name:raw.name.trim(),teams,games};
+}
+let data=EMPTY(), initialError='';
+try{const item=localStorage.getItem(KEY);if(item)data=normalize(JSON.parse(item));}catch(e){initialError='Não foi possível restaurar os dados locais. Importe um backup, se tiver um.';}
+let currentView='overview', noticeTimer;
+function notice(msg,error=false){const box=$('notice');box.textContent=msg;box.className='notice'+(error?' error':'');box.hidden=false;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>box.hidden=true,6200);}
+function persist(){
+ try{localStorage.setItem(KEY,JSON.stringify(data));$('save-status').innerHTML='<span class="status-dot"></span> Dados salvos';}
+ catch(e){$('save-status').textContent='Dados não salvos';notice('O navegador bloqueou o salvamento. Exporte um backup para preservar os dados.',true);}
+ render();
+}
+const team=id=>data.teams.find(t=>t.id===id);
+function initials(name){let words=name.trim().split(/\s+/);return (words.length>1?words.slice(0,2).map(w=>Array.from(w)[0]).join(''):Array.from(words[0]).slice(0,2).join('')).toLocaleUpperCase('pt-BR');}
+function avatar(t){return '<span class="team-avatar" style="background:'+t.color+'" aria-hidden="true">'+esc(initials(t.name))+'</span>';}
+function teamName(t){return '<div class="team-name">'+avatar(t)+'<strong>'+esc(t.name)+'</strong></div>';}
+function sortedGames(list=data.games){return [...list].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||b.created-a.created);}
+function calculate(){
+ const rows=data.teams.map(t=>({...t,j:0,v:0,e:0,d:0,gp:0,gc:0,sg:0,p:0,apr:0,form:[],clean:0,blank:0}));
+ const map=new Map(rows.map(r=>[r.id,r]));
+ const games=sortedGames().filter(played).reverse();
+ for(const g of games){
+  const a=map.get(g.home),b=map.get(g.away);const x=g.homeScore,y=g.awayScore;
+  a.j++;b.j++;a.gp+=x;a.gc+=y;b.gp+=y;b.gc+=x;
+  if(y===0)a.clean++;if(x===0)b.clean++;if(x===0)a.blank++;if(y===0)b.blank++;
+  if(x>y){a.v++;b.d++;a.form.push('V');b.form.push('D');}
+  else if(x<y){b.v++;a.d++;a.form.push('D');b.form.push('V');}
+  else{a.e++;b.e++;a.form.push('E');b.form.push('E');}
+ }
+ rows.forEach(r=>{r.sg=r.gp-r.gc;r.p=3*r.v+r.e;r.apr=r.j?100*r.p/(3*r.j):0;r.form=r.form.slice(-5);});
+ rows.sort((a,b)=>b.p-a.p||b.v-a.v||b.sg-a.sg||b.gp-a.gp||a.name.localeCompare(b.name,'pt-BR'));
+ return rows;
+}
+function empty(icon,title,desc,action,label){return '<div class="empty"><div class="empty-mark" aria-hidden="true">'+icon+'</div><strong>'+esc(title)+'</strong><p>'+esc(desc)+'</p>'+(action?'<button class="button outline" data-action="'+action+'">'+esc(label)+'</button>':'')+'</div>';}
+function metric(label,value,sub,icon,amber=false){return '<div class="metric"><div class="metric-label">'+label+'<span class="metric-icon '+(amber?'amber':'')+'" aria-hidden="true">'+icon+'</span></div><div class="metric-value">'+value+'</div><div class="metric-sub">'+esc(sub)+'</div></div>';}
+function metricHTML(){
+ const games=data.games.filter(played),total=games.reduce((s,g)=>s+g.homeScore+g.awayScore,0);
+ return metric('Times',data.teams.length,'Participantes cadastrados','◈')+
+ metric('Partidas finalizadas',games.length,(data.games.length-games.length)+' partidas pendentes','✓')+
+ metric('Gols marcados',total,'Total na competição','⚽')+
+ metric('Média de gols',games.length?num(total/games.length):'—','Por partida finalizada','↗',true);
+}
+const cols=[['#','rank'],['Time','team'],['P','p'],['J','j'],['V','v'],['E','e'],['D','d'],['GP','gp'],['GC','gc'],['SG','sg'],['APR','apr'],['Últ. 5','form']];
+function tableHTML(rows,full){
+ if(!rows.length)return empty('≡','Nenhum time cadastrado','Adicione os times para iniciar a classificação.','new-team','+ Cadastrar time');
+ const cs=full?cols:cols.filter(([_,k])=>['rank','team','p','j','v','sg'].includes(k));
+ const rr=full?rows:rows.slice(0,7);
+ return '<div class="table-wrap"><table class="'+(full?'full-table':'compact-table')+'"><thead><tr>'+cs.map(([label,k])=>'<th scope="col" class="'+(k==='team'?'team-col':k==='p'?'pts':'')+'">'+label+'</th>').join('')+'</tr></thead><tbody>'+rr.map((r,i)=>'<tr>'+cs.map(([label,k])=>{
+ let value=r[k],cls='';
+ if(k==='rank')value='<span class="rank '+(i===0&&r.j>0?'first':'')+'">'+(i+1)+'</span>';
+ if(k==='team'){value=teamName(r);cls='team-col';}
+ if(k==='p')cls='pts';
+ if(k==='sg'){cls=r.sg>0?'positive':r.sg<0?'negative':'';value=signed(r.sg);}
+ if(k==='apr')value=r.j?num(r.apr)+'%':'—';
+ if(k==='form')value='<div class="form-seq" title="Da mais antiga para a mais recente">'+Array.from({length:5},(_,i)=>{const c=r.form[i-(5-r.form.length)];return '<span class="form-pill '+(c?c.toLowerCase():'')+'">'+(c||'–')+'</span>';}).join('')+'</div>';
+ return '<td class="'+cls+'">'+value+'</td>';
+ }).join('')+'</tr>').join('')+'</tbody></table></div>';
+}
+function duel(g){
+ const h=team(g.home),a=team(g.away);
+ return '<div class="duel"><div class="duel-team">'+avatar(h)+'<span>'+esc(h.name)+'</span></div><div class="score">'+(played(g)?g.homeScore+' – '+g.awayScore:'— × —')+'</div><div class="duel-team">'+avatar(a)+'<span>'+esc(a.name)+'</span></div></div>';
+}
+function recentHTML(){
+ const list=sortedGames().filter(played).slice(0,4);
+ if(!list.length)return empty('⚽','Sem resultados ainda','As últimas partidas finalizadas aparecerão aqui.','new-game','+ Registrar partida');
+ return '<div class="recent-list">'+list.map(g=>'<div class="recent-item"><div class="recent-date">'+roundLabel(g)+(g.date?' · '+fmtDate(g.date):'')+'</div>'+duel(g)+'</div>').join('')+'</div>';
+}
+function highlight(label,value,title,sub,type=''){return '<article class="highlight '+type+'"><div class="highlight-label">'+esc(label)+'</div><div class="highlight-value">'+esc(value)+'</div><div class="highlight-team">'+esc(title)+'</div><small>'+esc(sub)+'</small></article>';}
+function best(rows,key,dir,label,unit,type,desc){
+ const eligible=rows.filter(r=>r.j>0);
+ if(!eligible.length)return highlight(label,'—','Sem resultados','Aguardando jogos finalizados',type);
+ const value=(dir==='max'?Math.max:Math.min)(...eligible.map(r=>r[key]));
+ const names=eligible.filter(r=>r[key]===value).map(r=>r.name).join(' · ');
+ return highlight(label,value+' '+unit,names,desc,type);
+}
+function highlightsHTML(rows){return best(rows,'gp','max','TIME ARTILHEIRO','gols','','Mais gols marcados')+best(rows,'gc','min','MELHOR DEFESA','gols','','Menos gols sofridos')+best(rows,'gc','max','DEFESA MAIS FRACA','gols','bad','Mais gols sofridos')+best(rows,'gp','min','ATAQUE MENOS EFETIVO','gols','warning','Menos gols marcados');}
+function gameList(){
+ const teamFilter=$('game-team').value||'all',status=$('game-status').value;
+ let games=sortedGames().filter(g=>(teamFilter==='all'||g.home===teamFilter||g.away===teamFilter)&&(status==='all'||(status==='played'?played(g):!played(g))));
+ $('game-count').textContent=data.games.length;
+ $('games-list').innerHTML=games.length?'<div class="games-list">'+games.map(g=>'<div class="game-row"><div class="game-meta"><strong>'+roundLabel(g)+'</strong>'+dateLabel(g.date)+'</div>'+duel(g)+'<div class="game-state"><span class="tag '+(played(g)?'done':'pending')+'">'+(played(g)?'Finalizada':'Pendente')+'</span></div><div class="game-actions"><button class="button outline mini" data-action="edit-game" data-id="'+esc(g.id)+'">Editar</button><button class="button danger-text mini" data-action="delete-game" data-id="'+esc(g.id)+'">Excluir</button></div></div>').join('')+'</div>':empty('⚽',data.games.length?'Nenhuma partida encontrada':'Nenhuma partida cadastrada',data.games.length?'Altere os filtros para ver outros jogos.':'Registre a primeira partida para calcular os resultados.',data.games.length?null:'new-game','+ Nova partida');
+}
+function updateFilters(){const select=$('game-team'),old=select.value;select.innerHTML='<option value="all">Todos os times</option>'+data.teams.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('');if([...select.options].some(o=>o.value===old))select.value=old;}
+function teamList(rows){
+ $('team-count').textContent=data.teams.length;
+ $('teams-list').innerHTML=rows.length?'<div class="teams-grid">'+rows.map(r=>'<article class="team-card">'+teamName(r)+'<div class="team-info"><div><small>Jogos</small><strong>'+r.j+'</strong></div><div><small>Vitórias</small><strong>'+r.v+'</strong></div><div><small>Gols</small><strong>'+r.gp+'</strong></div></div><div class="button-group"><button class="button outline mini" data-action="edit-team" data-id="'+esc(r.id)+'">Editar</button><button class="button danger-text mini" data-action="delete-team" data-id="'+esc(r.id)+'">Excluir</button></div></article>').join('')+'</div>':empty('◈','Nenhum time cadastrado','Cadastre os participantes para começar a lançar placares.','new-team','+ Novo time');
+}
+function chart(rows,key,red){
+ const eligible=rows.filter(r=>r.j).sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name,'pt-BR'));
+ if(!eligible.length)return empty('▥','Sem dados','Aguardando partidas finalizadas.');
+ const max=Math.max(1,...eligible.map(r=>r[key]));
+ return eligible.map(r=>'<div class="bar-line">'+teamName(r)+'<div class="bar-track" role="meter" aria-label="'+esc(r.name)+'" aria-valuemin="0" aria-valuemax="'+max+'" aria-valuenow="'+r[key]+'"><div class="bar-fill '+(red?'red':'')+'" style="width:'+100*r[key]/max+'%"></div></div><div class="bar-num">'+r[key]+'</div></div>').join('');
+}
+function averages(rows){
+ if(!rows.some(r=>r.j))return empty('▥','Sem partidas finalizadas','As médias são calculadas assim que houver resultados.');
+ return '<div class="table-wrap"><table><thead><tr><th class="team-col">Time</th><th>J</th><th>GP / jogo</th><th>GC / jogo</th><th>Vitórias</th><th>Sem sofrer gols</th><th>Sem marcar</th><th>APR</th></tr></thead><tbody>'+rows.map(r=>'<tr><td class="team-col">'+teamName(r)+'</td><td>'+r.j+'</td><td class="positive">'+(r.j?num(r.gp/r.j):'—')+'</td><td>'+(r.j?num(r.gc/r.j):'—')+'</td><td>'+r.v+'</td><td>'+r.clean+'</td><td>'+r.blank+'</td><td>'+(r.j?num(r.apr)+'%':'—')+'</td></tr>').join('')+'</tbody></table></div>';
+}
+function recordHTML(rows){
+ const games=data.games.filter(played);
+ function gameRecord(label,fn,sub){
+  if(!games.length)return highlight(label,'—','Sem resultados','Aguardando jogos finalizados','neutral');
+  const max=Math.max(...games.map(fn)),ties=games.filter(g=>fn(g)===max);
+  return highlight(label,max+' gols',ties.map(g=>team(g.home).name+' '+g.homeScore+' × '+g.awayScore+' '+team(g.away).name).join(' · '),sub,'neutral');
+ }
+ return gameRecord('MAIOR GOLEADA',g=>Math.abs(g.homeScore-g.awayScore),'Maior diferença no placar')+gameRecord('JOGO COM MAIS GOLS',g=>g.homeScore+g.awayScore,'Total de gols em uma partida')+best(rows,'v','max','MAIS VITÓRIAS','vit.','','Maior número de vitórias')+best(rows,'clean','max','MAIS JOGOS SEM SOFRER','jogos','','Partidas com defesa invicta');
+}
+function render(){
+ const rows=calculate();
+ $('champ-title').textContent=data.name;document.title=data.name+' | Gestão de Campeonato';$('competition-name').value=data.name;
+ $('metrics').innerHTML=metricHTML();$('table-metrics').innerHTML=metricHTML();
+ $('quick-table').innerHTML=tableHTML(rows,false);$('full-table').innerHTML=tableHTML(rows,true);
+ $('recent-games').innerHTML=recentHTML();
+ $('highlights-home').innerHTML=highlightsHTML(rows);$('highlights-stats').innerHTML=highlightsHTML(rows);
+ $('getting-started').innerHTML=!data.teams.length?'<div class="start-panel"><div><h2>Comece seu campeonato</h2><p>Cadastre os times e lance as partidas. Você também pode testar o painel com dados fictícios.</p></div><div class="button-group"><button class="button outline" data-action="demo">Carregar exemplo</button><button class="button primary" data-action="new-team">+ Adicionar time</button></div></div>':'';
+ updateFilters();gameList();teamList(rows);
+ $('attack-chart').innerHTML=chart(rows,'gp',false);$('defense-chart').innerHTML=chart(rows,'gc',true);$('average-table').innerHTML=averages(rows);$('records').innerHTML=recordHTML(rows);
+}
+const views={overview:'Visão geral',table:'Classificação',games:'Partidas',teams:'Times',stats:'Estatísticas',settings:'Configurações'};
+function view(name){if(!views[name])return;currentView=name;document.querySelectorAll('.view').forEach(x=>x.hidden=x.id!==name);document.querySelectorAll('.nav-item').forEach(x=>{x.classList.toggle('active',x.dataset.view===name);if(x.dataset.view===name)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');});$('breadcrumb').textContent=views[name];window.scrollTo({top:0,behavior:'instant'});}
+const modal=$('modal');
+function openModal(title,desc,body){$('modal-title').textContent=title;$('modal-desc').textContent=desc;$('modal-body').innerHTML=body;if(!modal.open)modal.showModal();}
+function closeModal(){modal.close();}
+$('close-modal').addEventListener('click',closeModal);
+modal.addEventListener('click',e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal();}});
+function actions(label){return '<div class="form-actions"><button type="button" class="button outline" data-action="close-modal">Cancelar</button><button class="button primary" type="submit">'+label+'</button></div>';}
+function formError(msg){$('form-error').textContent=msg;$('form-error').hidden=false;}
+function teamModal(id=null,after=null){
+ const t=id?team(id):null;
+ openModal(t?'Editar time':'Cadastrar time',t?'As alterações aparecerão em todas as partidas.':'Informe o nome e escolha uma cor de identificação.',
+ '<form id="team-form"><div class="form-grid"><div class="form-field"><label for="team-name-input">Nome do time</label><input id="team-name-input" maxlength="60" required placeholder="Ex.: Atlético" value="'+esc(t?.name||'')+'"></div><div class="form-field"><label for="team-color">Cor do time</label><input id="team-color" type="color" value="'+(t?.color||palette[data.teams.length%palette.length])+'"></div></div><p class="form-error" id="form-error" role="alert" hidden></p>'+actions(t?'Salvar alterações':'Cadastrar time')+'</form>');
+ $('team-form').addEventListener('submit',e=>{
+  e.preventDefault();const name=$('team-name-input').value.trim(),color=$('team-color').value;
+  if(!name)return formError('Informe um nome para o time.');
+  if(data.teams.some(x=>x.id!==id&&x.name.toLocaleLowerCase('pt-BR')===name.toLocaleLowerCase('pt-BR')))return formError('Já existe um time com esse nome.');
+  const item={id:t?.id||uid(),name,color};if(t)Object.assign(t,item);else data.teams.push(item);
+  persist();closeModal();notice(t?'Time atualizado.':'Time cadastrado com sucesso.');if(after)after();
+ });
+}
+function gameModal(id=null,draft=null){
+ if(data.teams.length<2){
+  teamModal(null,()=>{if(data.teams.length>=2)gameModal(id,draft);else notice('Cadastre pelo menos dois times para registrar uma partida.');});return;
+ }
+ const old=id?data.games.find(g=>g.id===id):null;
+ const g=draft||old||{home:'',away:'',homeScore:null,awayScore:null,date:'',round:''};
+ const options=val=>'<option value="" disabled '+(!val?'selected':'')+'>Selecione o time</option>'+data.teams.map(t=>'<option value="'+esc(t.id)+'" '+(t.id===val?'selected':'')+'>'+esc(t.name)+'</option>').join('');
+ openModal(old?'Editar partida':'Nova partida','Informe os times e os placares. Você pode salvar um jogo pendente.',
+ '<div class="team-options"><p>Time ainda não cadastrado?</p><button class="text-button" id="inline-team" type="button">+ Adicionar time</button></div><form id="game-form"><div class="form-grid"><div class="form-field"><label for="home">Time mandante</label><select id="home" required>'+options(g.home)+'</select></div><div class="form-field"><label for="away">Time visitante</label><select id="away" required>'+options(g.away)+'</select></div><div class="form-field"><label for="home-score">Gols do mandante</label><input class="score-input" type="number" id="home-score" min="0" max="999" step="1" inputmode="numeric" placeholder="—" value="'+esc(g.homeScore??'')+'"></div><div class="form-field"><label for="away-score">Gols do visitante</label><input class="score-input" type="number" id="away-score" min="0" max="999" step="1" inputmode="numeric" placeholder="—" value="'+esc(g.awayScore??'')+'"></div><div class="form-field full"><p class="field-hint">Deixe os dois placares vazios para salvar a partida como pendente. Um empate por 0 a 0 deve ser preenchido com dois zeros.</p></div><div class="form-field"><label for="round">Rodada (opcional)</label><input id="round" maxlength="40" placeholder="Ex.: 1" value="'+esc(g.round)+'"></div><div class="form-field"><label for="game-date">Data (opcional)</label><input id="game-date" type="date" value="'+esc(g.date)+'"></div></div><p class="form-error" id="form-error" role="alert" hidden></p>'+actions(old?'Salvar alterações':'Salvar partida')+'</form>');
+ const readDraft=()=>({home:$('home').value,away:$('away').value,homeScore:$('home-score').value===''?null:Number($('home-score').value),awayScore:$('away-score').value===''?null:Number($('away-score').value),round:$('round').value.trim(),date:$('game-date').value});
+ $('inline-team').addEventListener('click',()=>{const d=readDraft();teamModal(null,()=>gameModal(id,d));});
+ $('game-form').addEventListener('submit',e=>{
+  e.preventDefault();const draft=readDraft();
+  if(!draft.home||!draft.away||draft.home===draft.away)return formError('Selecione dois times diferentes.');
+  if(!((draft.homeScore===null&&draft.awayScore===null)||(isScore(draft.homeScore)&&isScore(draft.awayScore))))return formError('Preencha os dois placares com números inteiros de 0 a 999, ou deixe ambos vazios.');
+  const item={id:old?.id||uid(),...draft,created:old?.created||Date.now()};if(old)Object.assign(old,item);else data.games.push(item);
+  persist();closeModal();notice(old?'Partida atualizada. Classificação recalculada.':'Partida cadastrada com sucesso.');
+ });
+}
+function confirmAction(title,desc,label,callback,destructive=true){
+ openModal(title,'','<p class="confirm-text">'+esc(desc)+'</p><div class="form-actions"><button class="button outline" data-action="close-modal">Cancelar</button><button id="confirm" class="button '+(destructive?'danger-button':'primary')+'">'+esc(label)+'</button></div>');
+ $('confirm').addEventListener('click',()=>{closeModal();callback();});
+}
+function download(name,content,type){const blob=new Blob([content],{type});const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);}
+function backup(){download('backup-campeonato.json',JSON.stringify(data,null,2),'application/json');notice('Backup exportado. Guarde-o em um local seguro.');}
+function csv(){const cell=v=>{const text=typeof v==='string'&&/^[\s]*[=+@-]/.test(v)?"'"+v:String(v);return '"'+text.replace(/"/g,'""')+'"';};const header=['Posição','Time','P','J','V','E','D','GP','GC','SG','Aproveitamento (%)','Últimos 5'];const rows=calculate().map((r,i)=>[i+1,r.name,r.p,r.j,r.v,r.e,r.d,r.gp,r.gc,r.sg,num(r.apr),r.form.join(' ')]);download('classificacao.csv','\uFEFF'+[header,...rows].map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv;charset=utf-8');}
+function demo(){
+ const ts=['Atlético Verde','Real Norte','Estrela Azul','União FC','Fênix','Vila Nova','Alvorada','Nacional'].map((name,i)=>({id:uid(),name,color:palette[i]}));
+ const games=[];[[0,1,3,1],[2,3,2,0],[4,5,1,1],[6,7,0,2],[0,2,2,2],[1,3,4,1],[4,6,0,0],[5,7,2,3],[0,4,5,0],[2,6,3,1],[1,7,1,2],[3,5,0,1],[0,6,2,0],[2,4,1,0],[1,5,0,0],[3,7,2,2],[0,7,null,null],[1,2,null,null]].forEach(([a,b,x,y],i)=>games.push({id:uid(),home:ts[a].id,away:ts[b].id,homeScore:x,awayScore:y,round:String(Math.floor(i/4)+1),date:'',created:Date.now()+i}));
+ const load=()=>{data={version:1,name:'Copa de Demonstração',teams:ts,games};persist();view('overview');notice('Exemplo fictício carregado. Reinicie a competição nas configurações quando quiser usar seus dados.');};
+ if(data.teams.length||data.games.length)confirmAction('Carregar exemplo','Isso substituirá os times e os jogos atuais. Exporte um backup antes de continuar.','Substituir dados',load);else load();
+}
+function action(name,id){
+ switch(name){
+ case 'close-modal':closeModal();break;
+ case 'new-team':teamModal();break;
+ case 'edit-team':teamModal(id);break;
+ case 'new-game':gameModal();break;
+ case 'edit-game':gameModal(id);break;
+ case 'edit-title':view('settings');$('competition-name').focus();break;
+ case 'delete-team':{const t=team(id);const linked=data.games.filter(g=>g.home===id||g.away===id).length;confirmAction('Excluir '+t.name+'?',linked?'Este time tem '+linked+' partida(s). Todas elas também serão excluídas e a classificação será recalculada.':'O time será removido do campeonato.','Excluir time',()=>{data.teams=data.teams.filter(x=>x.id!==id);data.games=data.games.filter(g=>g.home!==id&&g.away!==id);persist();notice('Time excluído.');});break;}
+ case 'delete-game':confirmAction('Excluir partida?','O resultado será removido e a tabela será recalculada.','Excluir partida',()=>{data.games=data.games.filter(g=>g.id!==id);persist();notice('Partida excluída.');});break;
+ case 'backup':backup();break;
+ case 'csv':csv();break;
+ case 'import':$('import-file').click();break;
+ case 'demo':demo();break;
+ case 'reset':confirmAction('Reiniciar toda a competição?','Todos os times, partidas e estatísticas serão apagados deste navegador. Esta ação não pode ser desfeita sem um backup.','Reiniciar competição',()=>{data=EMPTY();persist();view('overview');notice('Competição reiniciada.');});break;
+ }
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-action],button[data-view]');if(!b)return;if(b.dataset.action)action(b.dataset.action,b.dataset.id);else if(b.dataset.view)view(b.dataset.view);});
+$('quick-game').addEventListener('click',()=>gameModal());
+$('game-team').addEventListener('change',gameList);$('game-status').addEventListener('change',gameList);
+$('champ-form').addEventListener('submit',e=>{e.preventDefault();const name=$('competition-name').value.trim();if(!name){notice('Informe um nome válido.',true);return;}data.name=name;persist();notice('Nome do campeonato atualizado.');});
+$('import-file').addEventListener('change',async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;try{if(file.size>10*1024*1024)throw Error('O backup deve ter até 10 MB.');const next=normalize(JSON.parse(await file.text()));confirmAction('Restaurar backup?','Os dados atuais serão substituídos por '+next.teams.length+' time(s) e '+next.games.length+' partida(s) do backup.','Restaurar backup',()=>{data=next;persist();view('overview');notice('Backup restaurado com sucesso.');},false);}catch(err){notice('Não foi possível importar: '+err.message,true);}});
+const mobileSettings=document.createElement('button');mobileSettings.className='nav-item mobile-settings';mobileSettings.dataset.view='settings';mobileSettings.innerHTML='<span class="nav-icon" aria-hidden="true">⚙</span> Config.';$('nav').append(mobileSettings);
+render();view('overview');if(initialError)notice(initialError,true);
