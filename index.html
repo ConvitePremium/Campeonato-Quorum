@@ -17,6 +17,7 @@
     <button class="nav-item active" data-view="overview"><span class="nav-icon" aria-hidden="true">▦</span> Visão geral</button>
     <button class="nav-item" data-view="table"><span class="nav-icon" aria-hidden="true">≡</span> Classificação</button>
     <button class="nav-item" data-view="games"><span class="nav-icon" aria-hidden="true">⚽</span> Partidas</button>
+    <button class="nav-item" data-view="playoffs"><span class="nav-icon" aria-hidden="true">🏆</span> Mata-mata</button>
     <button class="nav-item" data-view="teams"><span class="nav-icon" aria-hidden="true">◈</span> Times</button>
     <button class="nav-item" data-view="stats"><span class="nav-icon" aria-hidden="true">▥</span> Estatísticas</button>
   </nav>
@@ -35,6 +36,7 @@
         <article class="panel standings-panel"><div class="panel-head"><div><h2>Classificação geral</h2><p>Ordenada por desempenho na competição</p></div><button class="text-button" data-view="table">Ver tabela completa ›</button></div><div id="quick-table"></div></article>
         <article class="panel recent-panel"><div class="panel-head"><div><h2>Últimas partidas</h2><p>Resultados mais recentes</p></div><button class="text-button" data-view="games">Todas ›</button></div><div id="recent-games"></div></article>
       </div>
+      <div id="playoff-overview"></div>
       <div class="section-head"><div><h2>Destaques da competição</h2><p>Indicadores atualizados a cada resultado registrado.</p></div><button class="text-button" data-view="stats">Todas as estatísticas ›</button></div>
       <div class="highlights" id="highlights-home"></div>
       <div id="getting-started"></div>
@@ -42,18 +44,23 @@
     <section id="table" class="view" hidden>
       <div class="page-head"><div><div class="section-label">DESEMPENHO</div><h1>Classificação</h1><p>Posições e números calculados automaticamente.</p></div><button class="button outline" data-action="csv">↓ Exportar tabela</button></div>
       <div class="metrics" id="table-metrics"></div>
-      <article class="panel"><div class="panel-head"><div><h2>Tabela geral</h2><p>3 pontos por vitória · 1 por empate · 0 por derrota</p></div><div class="tag"><span class="status-dot"></span> Atualização automática</div></div><div id="full-table"></div><div class="table-notes"><strong>Legenda</strong> P: pontos · J: jogos · V: vitórias · E: empates · D: derrotas · GP: gols pró · GC: gols contra · SG: saldo · APR: aproveitamento. <br><strong>Desempate:</strong> pontos, vitórias, saldo de gols, gols marcados e ordem alfabética.</div></article>
+      <article class="panel"><div class="panel-head"><div><h2>Tabela geral</h2><p>Fase classificatória · 3 pontos por vitória · 1 por empate · 0 por derrota</p></div><div class="tag"><span class="status-dot"></span> Atualização automática</div></div><div id="full-table"></div><div class="table-notes"><strong>Legenda</strong> P: pontos · J: jogos · V: vitórias · E: empates · D: derrotas · GP: gols pró · GC: gols contra · SG: saldo · APR: aproveitamento. <br><strong>Desempate:</strong> pontos, vitórias, saldo de gols, gols marcados e ordem alfabética.<div class="qualification-legend"><span><i class="q-dot qualified"></i> 1º ao 4º: semifinais</span><span><i class="q-dot bottom"></i> Dois últimos: jogo do Bostinha</span></div><button class="text-button" data-view="playoffs">Ver fase final ›</button></div></article>
     </section>
     <section id="games" class="view" hidden>
-      <div class="page-head"><div><div class="section-label">RESULTADOS</div><h1>Partidas</h1><p>Cadastre jogos, informe os placares ou deixe partidas em aberto.</p></div><button class="button primary" data-action="new-game">+ Nova partida</button></div>
-      <article class="panel"><div class="panel-head wrap"><div><h2>Todos os jogos <span class="count" id="game-count">0</span></h2><p>Edite ou remova resultados a qualquer momento.</p></div><div class="filters"><select id="game-team" aria-label="Filtrar por time"></select><select id="game-status" aria-label="Filtrar situação"><option value="all">Todos os jogos</option><option value="played">Finalizados</option><option value="pending">Pendentes</option></select></div></div><div id="games-list"></div></article>
+      <div class="page-head"><div><div class="section-label">RESULTADOS</div><h1>Partidas</h1><p>Cadastre os jogos da primeira fase. Os jogos decisivos ficam na aba Mata-mata.</p></div><button class="button primary" data-action="new-game">+ Nova partida</button></div>
+      <article class="panel"><div class="panel-head wrap"><div><h2>Jogos da primeira fase <span class="count" id="game-count">0</span></h2><p>Edite ou remova resultados a qualquer momento.</p></div><div class="filters"><select id="game-team" aria-label="Filtrar por time"></select><select id="game-status" aria-label="Filtrar situação"><option value="all">Todos os jogos</option><option value="played">Finalizados</option><option value="pending">Pendentes</option></select></div></div><div id="games-list"></div></article>
+    </section>
+    <section id="playoffs" class="view" hidden>
+      <div class="page-head"><div><div class="section-label">FASE DECISIVA</div><h1>Mata-mata</h1><p>Os quatro primeiros disputam o título. Os dois últimos disputam o jogo do Bostinha.</p></div><div id="playoff-actions" class="button-group"></div></div>
+      <div id="playoff-status"></div>
+      <div id="playoff-bracket"></div>
     </section>
     <section id="teams" class="view" hidden>
       <div class="page-head"><div><div class="section-label">PARTICIPANTES</div><h1>Times</h1><p>Cadastre os times que disputam a competição.</p></div><button class="button primary" data-action="new-team">+ Novo time</button></div>
       <article class="panel"><div class="panel-head"><div><h2>Times cadastrados <span class="count" id="team-count">0</span></h2><p>O nome e a cor identificam cada participante nas tabelas.</p></div></div><div id="teams-list"></div></article>
     </section>
     <section id="stats" class="view" hidden>
-      <div class="page-head"><div><div class="section-label">ANÁLISE</div><h1>Estatísticas</h1><p>Compare o ataque, a defesa e o desempenho de cada time.</p></div><span class="tag">Somente partidas finalizadas</span></div>
+      <div class="page-head"><div><div class="section-label">ANÁLISE</div><h1>Estatísticas</h1><p>Compare o ataque, a defesa e o desempenho de cada time.</p></div><span class="tag">Primeira fase · partidas finalizadas</span></div>
       <div class="highlights" id="highlights-stats"></div>
       <div class="chart-grid"><article class="panel"><div class="panel-head"><div><h2>Gols marcados</h2><p>Ranking ofensivo · total de gols</p></div><span class="chart-key"><i class="green-dot"></i>Ataque</span></div><div id="attack-chart" class="chart"></div></article>
       <article class="panel"><div class="panel-head"><div><h2>Gols sofridos</h2><p>Ranking por gols concedidos · maior para menor</p></div><span class="chart-key"><i class="red-dot"></i>Defesa</span></div><div id="defense-chart" class="chart"></div></article></div>

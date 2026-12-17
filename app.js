@@ -1,7 +1,7 @@
 'use strict';
 const KEY='gestao-campeonato-v1';
 const $=id=>document.getElementById(id);
-const EMPTY=()=>({version:1,name:'Meu Campeonato',teams:[],games:[]});
+const EMPTY=()=>({version:1,name:'Meu Campeonato',teams:[],games:[],playoffs:null});
 const palette=['#147d64','#315eaa','#bd4757','#aa7428','#794aa4','#1e8b9d','#454e62','#bf612e','#558c35','#bc4c94'];
 const uid=()=>globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2);
 const esc=x=>String(x??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
@@ -28,7 +28,25 @@ function normalize(raw){
      typeof g.round!=='string'||g.round.length>40||typeof g.date!=='string'||!validDate(g.date))throw Error('Há partidas inválidas no backup.');
   gamesSeen.add(g.id);return {id:g.id,home:g.home,away:g.away,homeScore:g.homeScore,awayScore:g.awayScore,round:g.round,date:g.date,created:Number.isFinite(g.created)?g.created:Date.now()};
  });
- return {version:1,name:raw.name.trim(),teams,games};
+ return {version:1,name:raw.name.trim(),teams,games,playoffs:normalizePlayoffs(raw.playoffs,ids)};
+}
+function blankPlayoffScore(){return {homeScore:null,awayScore:null,homePens:null,awayPens:null};}
+function normalizePlayoffs(raw,ids){
+ if(raw==null)return null;
+ if(!raw||!Array.isArray(raw.seeds)||raw.seeds.length!==6||new Set(raw.seeds).size!==6||raw.seeds.some(id=>!ids.has(id))||!Number.isSafeInteger(raw.teamCount)||raw.teamCount<6||!raw.scores)throw Error('Chave do mata-mata inválida.');
+ const scores={};
+ for(const key of ['semi1','semi2','final','bostinha']){
+   const r=raw.scores[key];
+   if(!r||!validPlayoffScore(r))throw Error('Placar do mata-mata inválido.');
+   scores[key]={homeScore:r.homeScore,awayScore:r.awayScore,homePens:r.homePens,awayPens:r.awayPens};
+ }
+ if(played(scores.final)&&(!played(scores.semi1)||!played(scores.semi2)))throw Error('A final depende dos dois resultados das semifinais.');
+ return {seeds:[...raw.seeds],teamCount:raw.teamCount,scores};
+}
+function validPlayoffScore(r){
+ if(r.homeScore===null&&r.awayScore===null)return r.homePens===null&&r.awayPens===null;
+ if(!played(r))return false;
+ return r.homeScore===r.awayScore?isScore(r.homePens)&&isScore(r.awayPens)&&r.homePens!==r.awayPens:r.homePens===null&&r.awayPens===null;
 }
 let data=EMPTY(), initialError='';
 try{const item=localStorage.getItem(KEY);if(item)data=normalize(JSON.parse(item));}catch(e){initialError='Não foi possível restaurar os dados locais. Importe um backup, se tiver um.';}
@@ -76,7 +94,7 @@ function tableHTML(rows,full){
  const rr=full?rows:rows.slice(0,7);
  return '<div class="table-wrap"><table class="'+(full?'full-table':'compact-table')+'"><thead><tr>'+cs.map(([label,k])=>'<th scope="col" class="'+(k==='team'?'team-col':k==='p'?'pts':'')+'">'+label+'</th>').join('')+'</tr></thead><tbody>'+rr.map((r,i)=>'<tr>'+cs.map(([label,k])=>{
  let value=r[k],cls='';
- if(k==='rank')value='<span class="rank '+(i===0&&r.j>0?'first':'')+'">'+(i+1)+'</span>';
+ if(k==='rank'){const qualification=rows.length>=6?(i<4?'qualified':i>=rows.length-2?'bottom':''):'';value='<span class="rank '+(qualification?'q-rank '+qualification:(i===0&&r.j>0?'first':''))+'">'+(i+1)+'</span>';}
  if(k==='team'){value=teamName(r);cls='team-col';}
  if(k==='p')cls='pts';
  if(k==='sg'){cls=r.sg>0?'positive':r.sg<0?'negative':'';value=signed(r.sg);}
@@ -142,9 +160,10 @@ function render(){
  $('highlights-home').innerHTML=highlightsHTML(rows);$('highlights-stats').innerHTML=highlightsHTML(rows);
  $('getting-started').innerHTML=!data.teams.length?'<div class="start-panel"><div><h2>Comece seu campeonato</h2><p>Cadastre os times e lance as partidas. Você também pode testar o painel com dados fictícios.</p></div><div class="button-group"><button class="button outline" data-action="demo">Carregar exemplo</button><button class="button primary" data-action="new-team">+ Adicionar time</button></div></div>':'';
  updateFilters();gameList();teamList(rows);
+ renderPlayoffs(rows);
  $('attack-chart').innerHTML=chart(rows,'gp',false);$('defense-chart').innerHTML=chart(rows,'gc',true);$('average-table').innerHTML=averages(rows);$('records').innerHTML=recordHTML(rows);
 }
-const views={overview:'Visão geral',table:'Classificação',games:'Partidas',teams:'Times',stats:'Estatísticas',settings:'Configurações'};
+const views={overview:'Visão geral',table:'Classificação',games:'Partidas',playoffs:'Mata-mata',teams:'Times',stats:'Estatísticas',settings:'Configurações'};
 function view(name){if(!views[name])return;currentView=name;document.querySelectorAll('.view').forEach(x=>x.hidden=x.id!==name);document.querySelectorAll('.nav-item').forEach(x=>{x.classList.toggle('active',x.dataset.view===name);if(x.dataset.view===name)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');});$('breadcrumb').textContent=views[name];window.scrollTo({top:0,behavior:'instant'});}
 const modal=$('modal');
 function openModal(title,desc,body){$('modal-title').textContent=title;$('modal-desc').textContent=desc;$('modal-body').innerHTML=body;if(!modal.open)modal.showModal();}
@@ -194,7 +213,7 @@ function csv(){const cell=v=>{const text=typeof v==='string'&&/^[\s]*[=+@-]/.tes
 function demo(){
  const ts=['Atlético Verde','Real Norte','Estrela Azul','União FC','Fênix','Vila Nova','Alvorada','Nacional'].map((name,i)=>({id:uid(),name,color:palette[i]}));
  const games=[];[[0,1,3,1],[2,3,2,0],[4,5,1,1],[6,7,0,2],[0,2,2,2],[1,3,4,1],[4,6,0,0],[5,7,2,3],[0,4,5,0],[2,6,3,1],[1,7,1,2],[3,5,0,1],[0,6,2,0],[2,4,1,0],[1,5,0,0],[3,7,2,2],[0,7,null,null],[1,2,null,null]].forEach(([a,b,x,y],i)=>games.push({id:uid(),home:ts[a].id,away:ts[b].id,homeScore:x,awayScore:y,round:String(Math.floor(i/4)+1),date:'',created:Date.now()+i}));
- const load=()=>{data={version:1,name:'Copa de Demonstração',teams:ts,games};persist();view('overview');notice('Exemplo fictício carregado. Reinicie a competição nas configurações quando quiser usar seus dados.');};
+ const load=()=>{data={version:1,name:'Copa de Demonstração',teams:ts,games,playoffs:null};persist();view('overview');notice('Exemplo fictício carregado. Reinicie a competição nas configurações quando quiser usar seus dados.');};
  if(data.teams.length||data.games.length)confirmAction('Carregar exemplo','Isso substituirá os times e os jogos atuais. Exporte um backup antes de continuar.','Substituir dados',load);else load();
 }
 function action(name,id){
@@ -204,8 +223,11 @@ function action(name,id){
  case 'edit-team':teamModal(id);break;
  case 'new-game':gameModal();break;
  case 'edit-game':gameModal(id);break;
+ case 'start-playoffs':startPlayoffs();break;
+ case 'reset-playoffs':resetPlayoffs();break;
+ case 'playoff-score':playoffModal(id);break;
  case 'edit-title':view('settings');$('competition-name').focus();break;
- case 'delete-team':{const t=team(id);const linked=data.games.filter(g=>g.home===id||g.away===id).length;confirmAction('Excluir '+t.name+'?',linked?'Este time tem '+linked+' partida(s). Todas elas também serão excluídas e a classificação será recalculada.':'O time será removido do campeonato.','Excluir time',()=>{data.teams=data.teams.filter(x=>x.id!==id);data.games=data.games.filter(g=>g.home!==id&&g.away!==id);persist();notice('Time excluído.');});break;}
+ case 'delete-team':{if(data.playoffs?.seeds.includes(id)){notice('Este time participa da fase final. Reinicie o mata-mata antes de excluí-lo.',true);break;}const t=team(id);const linked=data.games.filter(g=>g.home===id||g.away===id).length;confirmAction('Excluir '+t.name+'?',linked?'Este time tem '+linked+' partida(s). Todas elas também serão excluídas e a classificação será recalculada.':'O time será removido do campeonato.','Excluir time',()=>{data.teams=data.teams.filter(x=>x.id!==id);data.games=data.games.filter(g=>g.home!==id&&g.away!==id);persist();notice('Time excluído.');});break;}
  case 'delete-game':confirmAction('Excluir partida?','O resultado será removido e a tabela será recalculada.','Excluir partida',()=>{data.games=data.games.filter(g=>g.id!==id);persist();notice('Partida excluída.');});break;
  case 'backup':backup();break;
  case 'csv':csv();break;
@@ -219,5 +241,76 @@ $('quick-game').addEventListener('click',()=>gameModal());
 $('game-team').addEventListener('change',gameList);$('game-status').addEventListener('change',gameList);
 $('champ-form').addEventListener('submit',e=>{e.preventDefault();const name=$('competition-name').value.trim();if(!name){notice('Informe um nome válido.',true);return;}data.name=name;persist();notice('Nome do campeonato atualizado.');});
 $('import-file').addEventListener('change',async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;try{if(file.size>10*1024*1024)throw Error('O backup deve ter até 10 MB.');const next=normalize(JSON.parse(await file.text()));confirmAction('Restaurar backup?','Os dados atuais serão substituídos por '+next.teams.length+' time(s) e '+next.games.length+' partida(s) do backup.','Restaurar backup',()=>{data=next;persist();view('overview');notice('Backup restaurado com sucesso.');},false);}catch(err){notice('Não foi possível importar: '+err.message,true);}});
+// A fase decisiva usa uma chave congelada quando a primeira fase é encerrada.
+function playoffSeed(rows){return rows.length<6?null:[...rows.slice(0,4),...rows.slice(-2)].map(r=>r.id);}
+function playoffWinner(g){if(!g||!g.home||!g.away||!played(g))return null;
+ return g.homeScore>g.awayScore?g.home:g.awayScore>g.homeScore?g.away:g.homePens>g.awayPens?g.home:g.away;
+}
+function playoffMatches(p){
+ const s=p.seeds,r=p.scores;
+ const semi1={...r.semi1,home:s[0],away:s[3]},semi2={...r.semi2,home:s[1],away:s[2]};
+ return {semi1,semi2,final:{...r.final,home:playoffWinner(semi1),away:playoffWinner(semi2)},bostinha:{...r.bostinha,home:s[4],away:s[5]}};
+}
+function makePlayoffs(rows){
+ return {seeds:playoffSeed(rows),teamCount:rows.length,scores:{semi1:blankPlayoffScore(),semi2:blankPlayoffScore(),final:blankPlayoffScore(),bostinha:blankPlayoffScore()}};
+}
+const playoffLabels={semi1:'Semifinal 1',semi2:'Semifinal 2',final:'Grande final',bostinha:'Jogo do Bostinha'};
+function playoffCard(key,g,p,preview){
+ const resolved=Boolean(g.home&&g.away),winner=preview?null:playoffWinner(g);
+ const title=playoffLabels[key],subtitle=key==='semi1'?'1º × 4º':key==='semi2'?'2º × 3º':key==='final'?'Vencedores das semifinais':(p.teamCount-1)+'º × '+p.teamCount+'º';
+ function slot(id,placeholder,score,pens){
+   const t=id?team(id):null;
+   return '<div class="playoff-slot '+(winner===id&&winner?'winner':'')+'">'+(t?teamName(t):'<span class="playoff-placeholder">'+placeholder+'</span>')+'<div class="playoff-goals">'+(played(g)&&!preview?score:'—')+(isScore(pens)&&!preview?'<small>('+pens+' pên.)</small>':'')+'</div></div>';
+ }
+ const loser=winner?(winner===g.home?g.away:g.home):null;
+ let status=preview?'Projeção':winner?'Finalizada':resolved?'Aguardando placar':'Aguardando semifinal';
+ return '<article class="panel playoff-card '+(key==='bostinha'?'playoff-bostinha':'')+'"><div class="playoff-card-head"><div><h2>'+title+'</h2><p>'+subtitle+'</p></div><span class="tag '+(winner?'done':'pending')+'">'+status+'</span></div>'+slot(g.home,key==='final'?'Vencedor da semifinal 1':'A definir',g.homeScore,g.homePens)+slot(g.away,key==='final'?'Vencedor da semifinal 2':'A definir',g.awayScore,g.awayPens)+
+ (winner?'<div class="playoff-result '+(key==='bostinha'?'loser-result':'')+'">'+(key==='final'?'🏆 Campeão: ':key==='bostinha'?'Bostinha: ':'Classificado: ')+esc(team(key==='bostinha'?loser:winner).name)+'</div>':'')+
+ (!preview&&resolved?'<div class="playoff-card-actions"><button class="button '+(winner?'outline':'primary')+'" data-action="playoff-score" data-id="'+key+'">'+(winner?'Editar resultado':'Lançar placar')+'</button></div>':'')+'</article>';
+}
+function renderPlayoffs(rows){
+ const p=data.playoffs,projected=playoffSeed(rows),eligible=!!projected;
+ $('playoff-overview').innerHTML='<div class="start-panel playoff-entry"><div><h2>Fase final do campeonato</h2><p>'+ (p?'Acompanhe as semifinais, a grande final e o jogo do Bostinha.':eligible?'Confira a projeção do mata-mata pela classificação atual.':'Cadastre pelo menos seis times para montar os confrontos.')+'</p></div><button class="button primary" data-view="playoffs">Ver mata-mata ›</button></div>';
+ $('playoff-actions').innerHTML=p?'<button class="button outline" data-action="reset-playoffs">Reiniciar fase final</button>':eligible?'<button class="button primary" data-action="start-playoffs">Iniciar mata-mata</button>':'';
+ if(!p&&!eligible){$('playoff-status').innerHTML='';$('playoff-bracket').innerHTML='<article class="panel">'+empty('🏆','Mínimo de 6 times','São necessários quatro semifinalistas e dois times diferentes para o jogo do Bostinha.','new-team','Cadastrar time')+'</article>';return;}
+ const active=p||makePlayoffs(rows),g=playoffMatches(active);
+ const changed=p&&(!projected||p.teamCount!==rows.length||p.seeds.some((id,i)=>projected[i]!==id));
+ $('playoff-status').innerHTML='<div class="playoff-info '+(changed?'playoff-alert':'')+'"><strong>'+ (changed?'A classificação mudou':p?'Chave definida':'Prévia da fase final')+'</strong><p>'+ (changed?'Os confrontos permanecem os que foram definidos inicialmente. Para atualizá-los, reinicie a fase final e inicie novamente.':p?'Os confrontos foram fixados. Lance os resultados das semifinais para definir os finalistas.':'A projeção acompanha a tabela automaticamente. Após concluir a primeira fase, clique em Iniciar mata-mata para fixar os confrontos.')+'</p></div>';
+ $('playoff-bracket').innerHTML='<div class="playoff-grid"><div class="playoff-column"><h2 class="playoff-heading">Semifinais</h2>'+playoffCard('semi1',g.semi1,active,!p)+playoffCard('semi2',g.semi2,active,!p)+'</div><div class="playoff-column playoff-final"><h2 class="playoff-heading">Decisão do título</h2>'+playoffCard('final',g.final,active,!p)+'</div></div><div class="playoff-bottom"><h2 class="playoff-heading">Disputa dos dois últimos</h2>'+playoffCard('bostinha',g.bostinha,active,!p)+'</div><div class="table-notes playoff-notes">Os resultados do mata-mata não alteram a classificação nem as estatísticas da primeira fase. Em caso de empate, informe o resultado dos pênaltis.</div>';
+}
+function startPlayoffs(){
+ if(data.playoffs)return;
+ const rows=calculate();if(rows.length<6)return notice('Cadastre pelo menos seis times.',true);
+ const pending=data.games.filter(g=>!played(g)).length,unplayed=rows.filter(r=>!r.j).length;
+ const extra=(pending?' Existem '+pending+' jogos pendentes.':'')+(unplayed?' Há '+unplayed+' times sem partidas finalizadas.':'');
+ confirmAction('Iniciar mata-mata?','Os quatro primeiros e os dois últimos colocados da tabela atual serão fixados na fase final.'+extra+' Confirme somente se a classificação estiver pronta.','Iniciar fase final',()=>{data.playoffs=makePlayoffs(calculate());persist();notice('Mata-mata iniciado. Registre os placares na fase final.');},false);
+}
+function resetPlayoffs(){
+ if(!data.playoffs)return;
+ confirmAction('Reiniciar mata-mata?','Todos os placares da fase final serão apagados. Os times, partidas e resultados da primeira fase permanecem intactos.','Reiniciar fase final',()=>{data.playoffs=null;persist();notice('Fase final reiniciada. A prévia voltou a acompanhar a classificação.');});
+}
+function playoffModal(key){
+ const p=data.playoffs;if(!p||!Object.hasOwn(playoffLabels,key))return;
+ const g=playoffMatches(p)[key];if(!g.home||!g.away)return;
+ const field=(id,label,value)=>'<div class="form-field"><label for="'+id+'">'+esc(label)+'</label><input id="'+id+'" class="score-input" type="number" min="0" max="999" step="1" inputmode="numeric" placeholder="—" value="'+esc(value??'')+'"></div>';
+ const hasFinal=key.startsWith('semi')&&played(p.scores.final);
+ openModal(playoffLabels[key],team(g.home).name+' × '+team(g.away).name,
+ '<form id="playoff-form"><div class="form-grid">'+field('po-home',team(g.home).name,g.homeScore)+field('po-away',team(g.away).name,g.awayScore)+'<div id="po-pen-hint" class="full" hidden><p class="field-hint">Empate no tempo normal: preencha os pênaltis para determinar o vencedor.</p></div><div id="po-pens-home" hidden>'+field('po-home-pen','Pênaltis · '+team(g.home).name,g.homePens)+'</div><div id="po-pens-away" hidden>'+field('po-away-pen','Pênaltis · '+team(g.away).name,g.awayPens)+'</div><p class="field-hint full">Deixe ambos os placares vazios para remover o resultado.'+(hasFinal?' Se o finalista mudar, o placar da final será apagado.':'')+'</p></div><p class="form-error" id="form-error" role="alert" hidden></p>'+actions('Salvar resultado')+'</form>');
+ const val=id=>$(id).value===''?null:Number($(id).value);
+ function togglePens(){const a=val('po-home'),b=val('po-away');const tied=isScore(a)&&isScore(b)&&a===b;
+ for(const id of ['po-pen-hint','po-pens-home','po-pens-away'])$(id).hidden=!tied;
+ for(const id of ['po-home-pen','po-away-pen']){$(id).disabled=!tied;$(id).required=tied;}
+ }
+ $('po-home').addEventListener('input',togglePens);$('po-away').addEventListener('input',togglePens);togglePens();
+ $('playoff-form').addEventListener('submit',e=>{
+  e.preventDefault();const homeScore=val('po-home'),awayScore=val('po-away'),tied=isScore(homeScore)&&isScore(awayScore)&&homeScore===awayScore;
+  const next={homeScore,awayScore,homePens:tied?val('po-home-pen'):null,awayPens:tied?val('po-away-pen'):null};
+  if(!validPlayoffScore(next))return formError('Informe os dois placares inteiros. Em caso de empate, os pênaltis devem definir um vencedor.');
+  const changed=key.startsWith('semi')&&playoffWinner(g)!==playoffWinner({...g,...next});
+  const cleared=changed&&played(p.scores.final);
+  p.scores[key]=next;if(changed)p.scores.final=blankPlayoffScore();
+  persist();closeModal();notice(cleared?'Resultado atualizado. O placar da final foi removido porque um finalista mudou.':'Resultado da fase final salvo.');
+ });
+}
 const mobileSettings=document.createElement('button');mobileSettings.className='nav-item mobile-settings';mobileSettings.dataset.view='settings';mobileSettings.innerHTML='<span class="nav-icon" aria-hidden="true">⚙</span> Config.';$('nav').append(mobileSettings);
 render();view('overview');if(initialError)notice(initialError,true);

@@ -26,3 +26,11 @@ Também é possível abrir index.html diretamente, mas o salvamento local em arq
 Os dados são privados ao navegador/dispositivo e à origem do site, armazenados por localStorage. Não há sincronização entre celulares, computadores ou visitantes. Limpar os dados do navegador pode apagar o campeonato; faça backups JSON regularmente. O backup permite transferir os dados entre navegadores. Visitantes de um link público do GitHub Pages não verão automaticamente seus placares locais.
 
 O painel começa vazio; o exemplo fictício é opcional. Os destaques de ataque e defesa consideram apenas times com jogos finalizados, exibem todos os empatados e usam totais de gols. A tabela de médias permite comparar times com números diferentes de partidas.
+
+## Fase final (mata-mata)
+
+- Cadastre pelo menos seis times distintos. A aba **Mata-mata** projeta os confrontos pela tabela atual: 1º × 4º, 2º × 3º e os dois últimos no jogo do Bostinha.
+- Após terminar a primeira fase, clique em **Iniciar mata-mata** para congelar os confrontos. Digite apenas os placares; a final recebe automaticamente os vencedores das duas semifinais.
+- Em caso de empate, informe o placar dos pênaltis, que deve definir um vencedor. A final indica o campeão e o jogo do Bostinha indica o perdedor.
+- Os jogos decisivos são separados da tabela e estatísticas da primeira fase. Se a classificação mudar após iniciar o mata-mata, a chave fica preservada e um aviso é mostrado. Reinicie apenas a fase final se for necessário atualizar os confrontos.
+- Editar uma semifinal de forma que mude o finalista limpa o placar da final para evitar resultados inconsistentes. O backup JSON inclui a fase final; backups antigos continuam compatíveis.
