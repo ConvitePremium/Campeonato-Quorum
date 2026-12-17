@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#102524">
 <title>Gestão de Campeonato</title>
-<link rel="stylesheet" href="style.css">
-<script defer src="app.js"></script>
+<link rel="stylesheet" href="style.css?v=3">
+<script defer src="app.js?v=3"></script>
 </head>
 <body>
 <div class="app">
@@ -51,7 +51,7 @@
       <article class="panel"><div class="panel-head wrap"><div><h2>Jogos da primeira fase <span class="count" id="game-count">0</span></h2><p>Edite ou remova resultados a qualquer momento.</p></div><div class="filters"><select id="game-team" aria-label="Filtrar por time"></select><select id="game-status" aria-label="Filtrar situação"><option value="all">Todos os jogos</option><option value="played">Finalizados</option><option value="pending">Pendentes</option></select></div></div><div id="games-list"></div></article>
     </section>
     <section id="playoffs" class="view" hidden>
-      <div class="page-head"><div><div class="section-label">FASE DECISIVA</div><h1>Mata-mata</h1><p>Os quatro primeiros disputam o título. Os dois últimos disputam o jogo do Bostinha.</p></div><div id="playoff-actions" class="button-group"></div></div>
+      <div class="page-head"><div><div class="section-label">FASE DECISIVA</div><h1>Mata-mata</h1><p>Os quatro primeiros disputam o título e o terceiro lugar. Os dois últimos disputam o jogo do Bostinha.</p></div><div id="playoff-actions" class="button-group"></div></div>
       <div id="playoff-status"></div>
       <div id="playoff-bracket"></div>
     </section>

@@ -35,12 +35,12 @@ function normalizePlayoffs(raw,ids){
  if(raw==null)return null;
  if(!raw||!Array.isArray(raw.seeds)||raw.seeds.length!==6||new Set(raw.seeds).size!==6||raw.seeds.some(id=>!ids.has(id))||!Number.isSafeInteger(raw.teamCount)||raw.teamCount<6||!raw.scores)throw Error('Chave do mata-mata inválida.');
  const scores={};
- for(const key of ['semi1','semi2','final','bostinha']){
-   const r=raw.scores[key];
+ for(const key of ['semi1','semi2','final','third','bostinha']){
+   const r=key==='third'&&!Object.hasOwn(raw.scores,'third')?blankPlayoffScore():raw.scores[key];
    if(!r||!validPlayoffScore(r))throw Error('Placar do mata-mata inválido.');
    scores[key]={homeScore:r.homeScore,awayScore:r.awayScore,homePens:r.homePens,awayPens:r.awayPens};
  }
- if(played(scores.final)&&(!played(scores.semi1)||!played(scores.semi2)))throw Error('A final depende dos dois resultados das semifinais.');
+ if((played(scores.final)||played(scores.third))&&(!played(scores.semi1)||!played(scores.semi2)))throw Error('A final e a disputa de terceiro lugar dependem das semifinais.');
  return {seeds:[...raw.seeds],teamCount:raw.teamCount,scores};
 }
 function validPlayoffScore(r){
@@ -246,37 +246,38 @@ function playoffSeed(rows){return rows.length<6?null:[...rows.slice(0,4),...rows
 function playoffWinner(g){if(!g||!g.home||!g.away||!played(g))return null;
  return g.homeScore>g.awayScore?g.home:g.awayScore>g.homeScore?g.away:g.homePens>g.awayPens?g.home:g.away;
 }
+function playoffLoser(g){const winner=playoffWinner(g);return winner?(winner===g.home?g.away:g.home):null;}
 function playoffMatches(p){
  const s=p.seeds,r=p.scores;
  const semi1={...r.semi1,home:s[0],away:s[3]},semi2={...r.semi2,home:s[1],away:s[2]};
- return {semi1,semi2,final:{...r.final,home:playoffWinner(semi1),away:playoffWinner(semi2)},bostinha:{...r.bostinha,home:s[4],away:s[5]}};
+ return {semi1,semi2,final:{...r.final,home:playoffWinner(semi1),away:playoffWinner(semi2)},third:{...r.third,home:playoffLoser(semi1),away:playoffLoser(semi2)},bostinha:{...r.bostinha,home:s[4],away:s[5]}};
 }
 function makePlayoffs(rows){
- return {seeds:playoffSeed(rows),teamCount:rows.length,scores:{semi1:blankPlayoffScore(),semi2:blankPlayoffScore(),final:blankPlayoffScore(),bostinha:blankPlayoffScore()}};
+ return {seeds:playoffSeed(rows),teamCount:rows.length,scores:{semi1:blankPlayoffScore(),semi2:blankPlayoffScore(),final:blankPlayoffScore(),third:blankPlayoffScore(),bostinha:blankPlayoffScore()}};
 }
-const playoffLabels={semi1:'Semifinal 1',semi2:'Semifinal 2',final:'Grande final',bostinha:'Jogo do Bostinha'};
+const playoffLabels={semi1:'Semifinal 1',semi2:'Semifinal 2',final:'Grande final',third:'Disputa de 3º lugar',bostinha:'Jogo do Bostinha'};
 function playoffCard(key,g,p,preview){
  const resolved=Boolean(g.home&&g.away),winner=preview?null:playoffWinner(g);
- const title=playoffLabels[key],subtitle=key==='semi1'?'1º × 4º':key==='semi2'?'2º × 3º':key==='final'?'Vencedores das semifinais':(p.teamCount-1)+'º × '+p.teamCount+'º';
+ const title=playoffLabels[key],subtitle=key==='semi1'?'1º × 4º':key==='semi2'?'2º × 3º':key==='final'?'Vencedores das semifinais':key==='third'?'Perdedores das semifinais':(p.teamCount-1)+'º × '+p.teamCount+'º';
  function slot(id,placeholder,score,pens){
    const t=id?team(id):null;
    return '<div class="playoff-slot '+(winner===id&&winner?'winner':'')+'">'+(t?teamName(t):'<span class="playoff-placeholder">'+placeholder+'</span>')+'<div class="playoff-goals">'+(played(g)&&!preview?score:'—')+(isScore(pens)&&!preview?'<small>('+pens+' pên.)</small>':'')+'</div></div>';
  }
  const loser=winner?(winner===g.home?g.away:g.home):null;
  let status=preview?'Projeção':winner?'Finalizada':resolved?'Aguardando placar':'Aguardando semifinal';
- return '<article class="panel playoff-card '+(key==='bostinha'?'playoff-bostinha':'')+'"><div class="playoff-card-head"><div><h2>'+title+'</h2><p>'+subtitle+'</p></div><span class="tag '+(winner?'done':'pending')+'">'+status+'</span></div>'+slot(g.home,key==='final'?'Vencedor da semifinal 1':'A definir',g.homeScore,g.homePens)+slot(g.away,key==='final'?'Vencedor da semifinal 2':'A definir',g.awayScore,g.awayPens)+
- (winner?'<div class="playoff-result '+(key==='bostinha'?'loser-result':'')+'">'+(key==='final'?'🏆 Campeão: ':key==='bostinha'?'Bostinha: ':'Classificado: ')+esc(team(key==='bostinha'?loser:winner).name)+'</div>':'')+
+ return '<article class="panel playoff-card '+(key==='bostinha'?'playoff-bostinha':key==='third'?'playoff-third':'')+'"><div class="playoff-card-head"><div><h2>'+title+'</h2><p>'+subtitle+'</p></div><span class="tag '+(winner?'done':'pending')+'">'+status+'</span></div>'+slot(g.home,key==='final'?'Vencedor da semifinal 1':key==='third'?'Perdedor da semifinal 1':'A definir',g.homeScore,g.homePens)+slot(g.away,key==='final'?'Vencedor da semifinal 2':key==='third'?'Perdedor da semifinal 2':'A definir',g.awayScore,g.awayPens)+
+ (winner?'<div class="playoff-result '+(key==='bostinha'?'loser-result':'')+'">'+(key==='final'?'🏆 Campeão: ':key==='third'?'🥉 3º lugar: ':key==='bostinha'?'Bostinha: ':'Classificado: ')+esc(team(key==='bostinha'?loser:winner).name)+(key==='third'?'<br><span class="playoff-fourth">4º lugar: '+esc(team(loser).name)+'</span>':'')+'</div>':'')+
  (!preview&&resolved?'<div class="playoff-card-actions"><button class="button '+(winner?'outline':'primary')+'" data-action="playoff-score" data-id="'+key+'">'+(winner?'Editar resultado':'Lançar placar')+'</button></div>':'')+'</article>';
 }
 function renderPlayoffs(rows){
  const p=data.playoffs,projected=playoffSeed(rows),eligible=!!projected;
- $('playoff-overview').innerHTML='<div class="start-panel playoff-entry"><div><h2>Fase final do campeonato</h2><p>'+ (p?'Acompanhe as semifinais, a grande final e o jogo do Bostinha.':eligible?'Confira a projeção do mata-mata pela classificação atual.':'Cadastre pelo menos seis times para montar os confrontos.')+'</p></div><button class="button primary" data-view="playoffs">Ver mata-mata ›</button></div>';
+ $('playoff-overview').innerHTML='<div class="start-panel playoff-entry"><div><h2>Fase final do campeonato</h2><p>'+ (p?'Acompanhe as semifinais, a final, a disputa de 3º lugar e o jogo do Bostinha.':eligible?'Confira a projeção do mata-mata pela classificação atual.':'Cadastre pelo menos seis times para montar os confrontos.')+'</p></div><button class="button primary" data-view="playoffs">Ver mata-mata ›</button></div>';
  $('playoff-actions').innerHTML=p?'<button class="button outline" data-action="reset-playoffs">Reiniciar fase final</button>':eligible?'<button class="button primary" data-action="start-playoffs">Iniciar mata-mata</button>':'';
  if(!p&&!eligible){$('playoff-status').innerHTML='';$('playoff-bracket').innerHTML='<article class="panel">'+empty('🏆','Mínimo de 6 times','São necessários quatro semifinalistas e dois times diferentes para o jogo do Bostinha.','new-team','Cadastrar time')+'</article>';return;}
  const active=p||makePlayoffs(rows),g=playoffMatches(active);
  const changed=p&&(!projected||p.teamCount!==rows.length||p.seeds.some((id,i)=>projected[i]!==id));
- $('playoff-status').innerHTML='<div class="playoff-info '+(changed?'playoff-alert':'')+'"><strong>'+ (changed?'A classificação mudou':p?'Chave definida':'Prévia da fase final')+'</strong><p>'+ (changed?'Os confrontos permanecem os que foram definidos inicialmente. Para atualizá-los, reinicie a fase final e inicie novamente.':p?'Os confrontos foram fixados. Lance os resultados das semifinais para definir os finalistas.':'A projeção acompanha a tabela automaticamente. Após concluir a primeira fase, clique em Iniciar mata-mata para fixar os confrontos.')+'</p></div>';
- $('playoff-bracket').innerHTML='<div class="playoff-grid"><div class="playoff-column"><h2 class="playoff-heading">Semifinais</h2>'+playoffCard('semi1',g.semi1,active,!p)+playoffCard('semi2',g.semi2,active,!p)+'</div><div class="playoff-column playoff-final"><h2 class="playoff-heading">Decisão do título</h2>'+playoffCard('final',g.final,active,!p)+'</div></div><div class="playoff-bottom"><h2 class="playoff-heading">Disputa dos dois últimos</h2>'+playoffCard('bostinha',g.bostinha,active,!p)+'</div><div class="table-notes playoff-notes">Os resultados do mata-mata não alteram a classificação nem as estatísticas da primeira fase. Em caso de empate, informe o resultado dos pênaltis.</div>';
+ $('playoff-status').innerHTML='<div class="playoff-info '+(changed?'playoff-alert':'')+'"><strong>'+ (changed?'A classificação mudou':p?'Chave definida':'Prévia da fase final')+'</strong><p>'+ (changed?'Os confrontos permanecem os que foram definidos inicialmente. Para atualizá-los, reinicie a fase final e inicie novamente.':p?'Os confrontos foram fixados. Lance os resultados das semifinais para definir a final e a disputa de 3º lugar.':'A projeção acompanha a tabela automaticamente. Após concluir a primeira fase, clique em Iniciar mata-mata para fixar os confrontos.')+'</p></div>';
+ $('playoff-bracket').innerHTML='<div class="playoff-grid"><div class="playoff-column"><h2 class="playoff-heading">Semifinais</h2>'+playoffCard('semi1',g.semi1,active,!p)+playoffCard('semi2',g.semi2,active,!p)+'</div><div class="playoff-column playoff-final"><h2 class="playoff-heading">Decisão do título</h2>'+playoffCard('final',g.final,active,!p)+'</div></div><div class="playoff-side-games"><div class="playoff-bottom"><h2 class="playoff-heading">Disputa pelo bronze</h2>'+playoffCard('third',g.third,active,!p)+'</div><div class="playoff-bottom"><h2 class="playoff-heading">Disputa dos dois últimos</h2>'+playoffCard('bostinha',g.bostinha,active,!p)+'</div></div><div class="table-notes playoff-notes">Os resultados do mata-mata não alteram a classificação nem as estatísticas da primeira fase. Em caso de empate, informe o resultado dos pênaltis.</div>';
 }
 function startPlayoffs(){
  if(data.playoffs)return;
@@ -293,9 +294,9 @@ function playoffModal(key){
  const p=data.playoffs;if(!p||!Object.hasOwn(playoffLabels,key))return;
  const g=playoffMatches(p)[key];if(!g.home||!g.away)return;
  const field=(id,label,value)=>'<div class="form-field"><label for="'+id+'">'+esc(label)+'</label><input id="'+id+'" class="score-input" type="number" min="0" max="999" step="1" inputmode="numeric" placeholder="—" value="'+esc(value??'')+'"></div>';
- const hasFinal=key.startsWith('semi')&&played(p.scores.final);
+ const hasFinal=key.startsWith('semi')&&(played(p.scores.final)||played(p.scores.third));
  openModal(playoffLabels[key],team(g.home).name+' × '+team(g.away).name,
- '<form id="playoff-form"><div class="form-grid">'+field('po-home',team(g.home).name,g.homeScore)+field('po-away',team(g.away).name,g.awayScore)+'<div id="po-pen-hint" class="full" hidden><p class="field-hint">Empate no tempo normal: preencha os pênaltis para determinar o vencedor.</p></div><div id="po-pens-home" hidden>'+field('po-home-pen','Pênaltis · '+team(g.home).name,g.homePens)+'</div><div id="po-pens-away" hidden>'+field('po-away-pen','Pênaltis · '+team(g.away).name,g.awayPens)+'</div><p class="field-hint full">Deixe ambos os placares vazios para remover o resultado.'+(hasFinal?' Se o finalista mudar, o placar da final será apagado.':'')+'</p></div><p class="form-error" id="form-error" role="alert" hidden></p>'+actions('Salvar resultado')+'</form>');
+ '<form id="playoff-form"><div class="form-grid">'+field('po-home',team(g.home).name,g.homeScore)+field('po-away',team(g.away).name,g.awayScore)+'<div id="po-pen-hint" class="full" hidden><p class="field-hint">Empate no tempo normal: preencha os pênaltis para determinar o vencedor.</p></div><div id="po-pens-home" hidden>'+field('po-home-pen','Pênaltis · '+team(g.home).name,g.homePens)+'</div><div id="po-pens-away" hidden>'+field('po-away-pen','Pênaltis · '+team(g.away).name,g.awayPens)+'</div><p class="field-hint full">Deixe ambos os placares vazios para remover o resultado.'+(hasFinal?' Se o vencedor mudar, os resultados da final e do terceiro lugar serão apagados.':'')+'</p></div><p class="form-error" id="form-error" role="alert" hidden></p>'+actions('Salvar resultado')+'</form>');
  const val=id=>$(id).value===''?null:Number($(id).value);
  function togglePens(){const a=val('po-home'),b=val('po-away');const tied=isScore(a)&&isScore(b)&&a===b;
  for(const id of ['po-pen-hint','po-pens-home','po-pens-away'])$(id).hidden=!tied;
@@ -307,9 +308,9 @@ function playoffModal(key){
   const next={homeScore,awayScore,homePens:tied?val('po-home-pen'):null,awayPens:tied?val('po-away-pen'):null};
   if(!validPlayoffScore(next))return formError('Informe os dois placares inteiros. Em caso de empate, os pênaltis devem definir um vencedor.');
   const changed=key.startsWith('semi')&&playoffWinner(g)!==playoffWinner({...g,...next});
-  const cleared=changed&&played(p.scores.final);
-  p.scores[key]=next;if(changed)p.scores.final=blankPlayoffScore();
-  persist();closeModal();notice(cleared?'Resultado atualizado. O placar da final foi removido porque um finalista mudou.':'Resultado da fase final salvo.');
+  const cleared=changed&&(played(p.scores.final)||played(p.scores.third));
+  p.scores[key]=next;if(changed){p.scores.final=blankPlayoffScore();p.scores.third=blankPlayoffScore();}
+  persist();closeModal();notice(cleared?'Resultado atualizado. Os placares da final e do terceiro lugar foram removidos porque um semifinalista mudou de posição.':'Resultado da fase final salvo.');
  });
 }
 const mobileSettings=document.createElement('button');mobileSettings.className='nav-item mobile-settings';mobileSettings.dataset.view='settings';mobileSettings.innerHTML='<span class="nav-icon" aria-hidden="true">⚙</span> Config.';$('nav').append(mobileSettings);
