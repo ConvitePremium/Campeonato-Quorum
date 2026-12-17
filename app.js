@@ -324,80 +324,50 @@ function playoffModal(key){
 const MODE_NAMES={league:'Pontos corridos + mata-mata',groups:'Grupos A × B + mata-mata',knockout:'Mata-mata direto'};
 function assignGroups(teams){for(const t of teams){if(t.group)continue;const a=teams.filter(x=>x.group==='A').length,b=teams.filter(x=>x.group==='B').length;t.group=a<=b?'A':'B';}}
 function pairKey(a,b){return JSON.stringify([a,b].sort());}
-// Choose as many unique cross-group fixtures as possible, balancing degrees
-// on each side. Played fixtures are immutable and count toward the target.
-function chooseGroupFixtures(done,remaining,target){
- const a=shuffle(data.teams.filter(t=>t.group==='A')),b=shuffle(data.teams.filter(t=>t.group==='B'));
- if(!a.length||!b.length)return [];
- const degree=new Map(data.teams.map(t=>[t.id,0]));
- done.forEach(g=>{degree.set(g.home,degree.get(g.home)+1);degree.set(g.away,degree.get(g.away)+1);});
- const indices=new Map([...a,...b].map((t,i)=>[t.id,i+1])),sink=a.length+b.length+1;
- const graph=Array.from({length:sink+1},()=>[]);
- function edge(u,v,cap,cost,fixture=null){
-  const f={to:v,rev:graph[v].length,cap,cost,fixture},r={to:u,rev:graph[u].length,cap:0,cost:-cost};
-  graph[u].push(f);graph[v].push(r);return f;
- }
- // Marginal costs penalize adding matches to teams that already have more.
- for(const t of a){const d=degree.get(t.id);for(let i=d;i<Math.min(target,b.length);i++)edge(0,indices.get(t.id),1,i*2+1);}
- for(const t of b){const d=degree.get(t.id);for(let i=d;i<Math.min(target,a.length);i++)edge(indices.get(t.id),sink,1,i*2+1);}
- const matches=[];
- for(const g of shuffle(remaining)){const home=team(g.home),away=team(g.away);if(!home||!away||home.group===away.group)continue;
-  const u=indices.get(home.group==='A'?home.id:away.id),v=indices.get(home.group==='B'?home.id:away.id);
-  matches.push(edge(u,v,1,0,g));
- }
- // Successive shortest augmenting paths, including reverse edges.
- while(true){
-  const dist=Array(graph.length).fill(Infinity),prev=Array(graph.length).fill(null),queued=Array(graph.length).fill(false),q=[0];dist[0]=0;queued[0]=true;
-  for(let head=0;head<q.length;head++){const u=q[head];queued[u]=false;
-   graph[u].forEach((e,i)=>{if(e.cap>0&&dist[u]+e.cost<dist[e.to]){dist[e.to]=dist[u]+e.cost;prev[e.to]=[u,i];if(!queued[e.to]){queued[e.to]=true;q.push(e.to);}}});
-  }
-  if(!prev[sink])break;
-  for(let v=sink;v!==0;){const [u,i]=prev[v],e=graph[u][i];e.cap--;graph[v][e.rev].cap++;v=u;}
- }
- const chosen=matches.filter(e=>e.cap===0).map(e=>e.fixture),used=new Set(chosen.map(g=>pairKey(g.home,g.away)));
- chosen.forEach(g=>{degree.set(g.home,degree.get(g.home)+1);degree.set(g.away,degree.get(g.away)+1);});
- // If an odd-sized group and an extremely small limit would exclude a team,
- // give that team one fixture, even if its opponent must play one extra.
- for(const t of shuffle(data.teams)){
-  if(degree.get(t.id)>0)continue;
-  const options=shuffle(remaining).filter(g=>(g.home===t.id||g.away===t.id)&&!used.has(pairKey(g.home,g.away)));
-  options.sort((x,y)=>degree.get(x.home===t.id?x.away:x.home)-degree.get(y.home===t.id?y.away:y.home));
-  if(options.length){const g=options[0];chosen.push(g);used.add(pairKey(g.home,g.away));degree.set(g.home,degree.get(g.home)+1);degree.set(g.away,degree.get(g.away)+1);}
- }
- return chosen;
-}
-function groupScheduleSummary(){
- if(data.mode!=='groups'||!data.generated)return '';
- const count=new Map(data.teams.map(t=>[t.id,0]));data.games.forEach(g=>{count.set(g.home,(count.get(g.home)||0)+1);count.set(g.away,(count.get(g.away)||0)+1);});
- function range(group){const d=data.teams.filter(t=>t.group===group).map(t=>count.get(t.id)||0);if(!d.length)return '0';const lo=Math.min(...d),hi=Math.max(...d);return lo===hi?String(lo):lo+' a '+hi;}
- return 'Grupo A: '+range('A')+' jogo(s) por time · Grupo B: '+range('B')+' jogo(s) por time. '+(data.limit!==null?'Meta: '+data.limit+'. ':'')+'Todos seguem participando; diferenças de quantidade são permitidas quando os grupos são desiguais.';
-}
 function rebuildSchedule(){
  if(data.mode==='knockout'||!data.generated)return;
+ const ga=data.teams.filter(t=>t.group==='A'),gb=data.teams.filter(t=>t.group==='B'), big=ga.length>gb.length?ga:gb, small=big===ga?gb:ga;
+ const odd=data.mode==='groups'&&big.length===small.length+1&&data.limit!==null;
  const done=data.games.filter(played),seen=new Set(done.map(g=>pairKey(g.home,g.away))),pending=new Map(data.games.filter(g=>!played(g)).map(g=>[pairKey(g.home,g.away),g])),remaining=[];
  for(let i=0;i<data.teams.length;i++)for(let j=i+1;j<data.teams.length;j++){
   const a=data.teams[i],b=data.teams[j],key=pairKey(a.id,b.id);
-  if(seen.has(key)||(data.mode==='groups'&&a.group===b.group))continue;
+  if(seen.has(key)||(data.mode==='groups'&&a.group===b.group&&!(odd&&a.group===big[0]?.group)))continue;
   remaining.push(pending.get(key)||{id:uid(),home:a.id,away:b.id,homeScore:null,awayScore:null,date:'',round:'',created:Date.now()});
  }
- if(data.limit!==null&&data.mode==='groups'){
-  if(!data.teams.some(t=>t.group==='A')||!data.teams.some(t=>t.group==='B'))return false;
-  const chosen=chooseGroupFixtures(done,remaining,data.limit);remaining.splice(0,remaining.length,...chosen);
- }else if(data.limit!==null){
+ if(data.limit!==null){
   const ids=data.teams.map(t=>t.id), degree=new Map(ids.map(id=>[id,0]));
   done.forEach(g=>{degree.set(g.home,degree.get(g.home)+1);degree.set(g.away,degree.get(g.away)+1);});
   const target=data.limit, candidates=shuffle(remaining), chosen=[];
+  const targets=new Map(ids.map(id=>[id,target]));
+  const goal=id=>targets.get(id);
+  const deficit=odd?(target%2?1:Math.min(2,target)):0;
+  // For a fresh odd-group calendar, construct a solution directly.
+  // Each internal match consumes two of the larger group's surplus slots.
+  if(odd&&!done.length&&target<=small.length){
+   const larger=shuffle(big), smaller=shuffle(small), internal=target===1?1:(target-deficit)/2;
+   const lookup=new Map(remaining.map(g=>[pairKey(g.home,g.away),g]));
+   const slots=new Map(larger.map((t,i)=>[t.id,target===1?target+(i===0?1:0):target-(i<deficit?1:0)]));
+   const endpoints=target===1?[larger[0],larger[1]]:shuffle(larger.filter(t=>slots.get(t.id)>0)).slice(0,2*internal);
+   for(let i=0;i<endpoints.length;i+=2){const a=endpoints[i].id,b=endpoints[i+1].id;chosen.push(lookup.get(pairKey(a,b)));slots.set(a,slots.get(a)-1);slots.set(b,slots.get(b)-1);}
+   let cursor=0;
+   for(const t of larger)for(let j=0;j<slots.get(t.id);j++){const other=smaller[cursor++%smaller.length];chosen.push(lookup.get(pairKey(t.id,other.id)));}
+   remaining.splice(0,remaining.length,...shuffle(chosen));
+  }else{
+  const eligible=shuffle(big).filter(t=>degree.get(t.id)<target);
+  if(odd&&eligible.length<deficit)return false;
+  for(const t of eligible.slice(0,deficit))targets.set(t.id,target-1);
   // Exact residual degree search, bounded to keep the interface responsive.
   let budget=150000;
-  function solve(edges){if(--budget<0)return false;const need=ids.map(id=>[id,target-degree.get(id)]).filter(x=>x[1]>0);if(!need.length)return true;
+  function solve(edges){if(--budget<0)return false;const need=ids.map(id=>[id,goal(id)-degree.get(id)]).filter(x=>x[1]>0);if(!need.length)return true;
    need.sort((a,b)=>a[1]-edges.filter(g=>g.home===a[0]||g.away===a[0]).length-(b[1]-edges.filter(g=>g.home===b[0]||g.away===b[0]).length));
-   const [id,n]=need[0], options=edges.filter(g=>(g.home===id||g.away===id)&&degree.get(g.home)<target&&degree.get(g.away)<target);if(options.length<n)return false;
+   const [id,n]=need[0], options=edges.filter(g=>(g.home===id||g.away===id)&&degree.get(g.home)<goal(g.home)&&degree.get(g.away)<goal(g.away));if(options.length<n)return false;
    const rest=edges.filter(g=>g.home!==id&&g.away!==id);
    function pick(i,left){if(--budget<0)return false;if(!left)return solve(rest);if(options.length-i<left)return false;for(let j=i;j<=options.length-left;j++){const g=options[j];chosen.push(g);degree.set(g.home,degree.get(g.home)+1);degree.set(g.away,degree.get(g.away)+1);if(pick(j+1,left-1))return true;chosen.pop();degree.set(g.home,degree.get(g.home)-1);degree.set(g.away,degree.get(g.away)-1);}return false;}
    return pick(0,n);
   }
-  if(ids.some(id=>degree.get(id)>target)||!solve(candidates)){notice('Não foi possível manter a quantidade exata de jogos. Tabela anterior preservada; ajuste a quantidade ou escolha todos os confrontos.',true);return false;}
+  if(ids.some(id=>degree.get(id)>goal(id))||!solve(candidates)){notice('Não foi possível manter a quantidade exata de jogos. Tabela anterior preservada; ajuste a quantidade ou escolha todos os confrontos.',true);return false;}
   remaining.splice(0,remaining.length,...chosen);
+  }
  }else remaining.splice(0,remaining.length,...shuffle(remaining));
  // Prefer teams that have waited longest, avoid immediate repeats whenever feasible.
  const last=new Map(),counts=new Map();done.forEach((g,i)=>{for(const id of [g.home,g.away]){last.set(id,i);counts.set(id,(counts.get(id)||0)+1);}});
@@ -433,7 +403,7 @@ function modeUI(){
  $('games').querySelector('.page-head p').textContent='Calendário automático em ordem de realização. Cadastre os placares sem precisar montar os confrontos.';
  $('games').querySelector('.page-head button').textContent='Próximo jogo';
  $('stats').querySelector('.page-head .tag').textContent=ko?'Mata-mata · partidas finalizadas':'Primeira fase · partidas finalizadas';
- $('table').querySelector('.panel-head p').textContent=ko?'Desempenho nos jogos eliminatórios':group?'Confrontos exclusivamente entre os grupos A e B · 3 pontos por vitória':'Fase classificatória · 3 pontos por vitória · 1 por empate · 0 por derrota';
+ $('table').querySelector('.panel-head p').textContent=ko?'Desempenho nos jogos eliminatórios':group?'Confrontos entre A e B; jogos internos quando necessários · 3 pontos por vitória':'Fase classificatória · 3 pontos por vitória · 1 por empate · 0 por derrota';
 }
 function canAddTeam(){if(data.mode==='knockout'){const r=data.knock?.rounds.at(-1);return !r||r.kind==='pre'||(r.kind==='semi'&&!r.games.some(played))|| (r.kind==='final'&&data.teams.length<4&&!r.games.some(played));}return !data.playoffs||!Object.values(data.playoffs.scores).some(played);}
 function normalizeKnock(raw,ids){
@@ -484,11 +454,11 @@ function knockModal(id){
 
 function shuffle(items){const a=[...items];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 function startSetup(){if(data.started)return;if(data.teams.length<2)return notice('Cadastre pelo menos dois times.',true);data.started=true;if(data.mode==='groups'){data.teams.forEach(t=>t.group=null);assignGroups(shuffle(data.teams));}persist();notice('Campeonato iniciado. Agora gere a tabela de jogos.');}
-function scheduleModal(){if(!data.started)return notice('Inicie o campeonato primeiro.',true);if(data.playoffs||data.knock)return notice('A fase eliminatória já está definida.',true);const n=data.teams.length,a=data.teams.filter(t=>t.group==='A').length,b=data.teams.filter(t=>t.group==='B').length,group=data.mode==='groups',max=group?Math.max(a,b):n-1;
- openModal('Gerar tabela de jogos','Sorteio único e sequência equilibrada. Resultados existentes serão preservados.', '<form id="schedule-form">'+(data.mode==='knockout'?'': '<div class="form-field"><label>Partidas por equipe (vazio = todos os adversários)</label><input id="schedule-limit" type="number" min="1" max="'+max+'" value="'+(data.limit??'')+'"></div>'+(group?'<p class="field-hint">Grupo A: '+a+' times · Grupo B: '+b+' times. A quantidade informada é uma meta. Se os grupos forem desiguais, o sorteio equilibra os jogos sem excluir ninguém e sem repetir adversários.</p>':''))+'<div class="form-field"><label>Duração média por partida (minutos, opcional)</label><input id="schedule-minutes" type="number" min="1" max="600" value="'+(data.minutes||'')+'"></div><p id="form-error" class="form-error" hidden></p>'+actions('Gerar tabela')+'</form>');
- $('schedule-form').addEventListener('submit',e=>{e.preventDefault();const limit=$('schedule-limit')?.value?Number($('schedule-limit').value):null,minutes=Number($('schedule-minutes').value)||0;if(group&&(!a||!b))return formError('É necessário ter times nos dois grupos.');if(limit!==null){if(!Number.isInteger(limit)||limit<1||limit>max)return formError('Informe uma quantidade entre 1 e '+max+'.');if(!group&&n*limit%2)return formError('Quantidade impossível: número de times × partidas deve ser par.');}
- const old={limit:data.limit,minutes:data.minutes,generated:data.generated};Object.assign(data,{limit,minutes,generated:true});if(data.mode==='knockout'){closeModal();startKnock();return;}if(!rebuildSchedule()){Object.assign(data,old);return formError('Não foi possível completar essa configuração sem alterar resultados. Escolha outro limite.');}persist();closeModal();view('games');notice(group?'Tabela gerada. '+groupScheduleSummary():'Tabela gerada.');});}
-function setupUI(){const n=data.teams.length,ko=data.mode==='knockout', total=ko?(n>=4?n:n===2?1:Math.max(0,n-1)):data.games.length+(n>=6?5:0);const fmt=m=>Math.floor(m/60)+'h '+m%60+'min';$('setup-panel').innerHTML='<div class="start-panel"><div><h2>'+(!data.started?'Cadastro de participantes':!data.generated?'Gerar calendário':'Calendário do campeonato')+'</h2><p>'+n+' times cadastrados'+(data.generated?' · '+total+' jogos previstos':'')+(data.minutes&&data.generated?' · '+fmt(total*data.minutes)+' estimados (sem intervalos)':'')+'</p>'+(!ko&&data.generated&&data.minutes?'<p>Classificatória: '+fmt(data.games.length*data.minutes)+' · Fase final: '+fmt((total-data.games.length)*data.minutes)+'</p>':'')+(data.mode==='groups'&&data.generated?'<p>'+esc(groupScheduleSummary())+'</p>':'')+'</div><div class="button-group"><button class="button outline" data-action="new-team">+ Cadastrar time</button>'+(!data.started?'<button class="button primary" data-action="start-setup">Iniciar campeonato</button>':!data.knock&&!data.playoffs?'<button class="button primary" data-action="generate-schedule">'+(data.generated?'Recalcular tabela':'Gerar tabela de jogos')+'</button>':'')+'</div></div>';}
+function scheduleModal(){if(!data.started)return notice('Inicie o campeonato primeiro.',true);if(data.playoffs||data.knock)return notice('A fase eliminatória já está definida.',true);const n=data.teams.length;
+ openModal('Gerar tabela de jogos','Sorteio único e sequência equilibrada. Resultados existentes serão preservados.', '<form id="schedule-form">'+(data.mode==='knockout'?'': '<div class="form-field"><label>Partidas por equipe (vazio = todos os adversários)</label><input id="schedule-limit" type="number" min="1" max="'+(n-1)+'" value="'+(data.limit??'')+'"></div>')+'<div class="form-field"><label>Duração média por partida (minutos, opcional)</label><input id="schedule-minutes" type="number" min="1" max="600" value="'+(data.minutes||'')+'"></div><p id="form-error" class="form-error" hidden></p>'+actions('Gerar tabela')+'</form>');
+ $('schedule-form').addEventListener('submit',e=>{e.preventDefault();const limit=$('schedule-limit')?.value?Number($('schedule-limit').value):null,minutes=Number($('schedule-minutes').value)||0;if(limit!==null){if(data.mode!=='groups'&&n*limit%2)return formError('Quantidade impossível: número de times × partidas deve ser par.');if(data.mode==='groups'){const a=data.teams.filter(t=>t.group==='A').length,b=n-a;if(limit>Math.min(a,b))return formError('O limite não pode superar o tamanho do menor grupo. Para todos os confrontos cruzados, deixe o campo vazio.');}}
+ const old={limit:data.limit,minutes:data.minutes,generated:data.generated};Object.assign(data,{limit,minutes,generated:true});if(data.mode==='knockout'){closeModal();startKnock();return;}if(!rebuildSchedule()){Object.assign(data,old);return formError('Não foi possível completar essa configuração sem alterar resultados. Escolha outro limite.');}persist();closeModal();view('games');notice('Tabela gerada.');});}
+function setupUI(){const n=data.teams.length,ko=data.mode==='knockout', total=ko?(n>=4?n:n===2?1:Math.max(0,n-1)):data.games.length+(n>=6?5:0);const fmt=m=>Math.floor(m/60)+'h '+m%60+'min';$('setup-panel').innerHTML='<div class="start-panel"><div><h2>'+(!data.started?'Cadastro de participantes':!data.generated?'Gerar calendário':'Calendário do campeonato')+'</h2><p>'+n+' times cadastrados'+(data.generated?' · '+total+' jogos previstos':'')+(data.minutes&&data.generated?' · '+fmt(total*data.minutes)+' estimados (sem intervalos)':'')+'</p>'+(!ko&&data.generated&&data.minutes?'<p>Classificatória: '+fmt(data.games.length*data.minutes)+' · Fase final: '+fmt((total-data.games.length)*data.minutes)+'</p>':'')+'</div><div class="button-group"><button class="button outline" data-action="new-team">+ Cadastrar time</button>'+(!data.started?'<button class="button primary" data-action="start-setup">Iniciar campeonato</button>':!data.knock&&!data.playoffs?'<button class="button primary" data-action="generate-schedule">'+(data.generated?'Recalcular tabela':'Gerar tabela de jogos')+'</button>':'')+'</div></div>';}
 
 const mobileSettings=document.createElement('button');mobileSettings.className='nav-item mobile-settings';mobileSettings.dataset.view='settings';mobileSettings.innerHTML='<span class="nav-icon" aria-hidden="true">⚙</span> Config.';$('nav').append(mobileSettings);
 render();view('overview');chooseMode();if(initialError)notice(initialError,true);
