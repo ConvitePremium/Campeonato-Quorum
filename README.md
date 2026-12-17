@@ -34,3 +34,17 @@ O painel começa vazio; o exemplo fictício é opcional. Os destaques de ataque 
 - Em caso de empate, informe o placar dos pênaltis, que deve definir um vencedor. A final indica o campeão, a disputa de terceiro lugar indica o 3º e 4º colocados, e o jogo do Bostinha indica o perdedor.
 - Os jogos decisivos são separados da tabela e estatísticas da primeira fase. Se a classificação mudar após iniciar o mata-mata, a chave fica preservada e um aviso é mostrado. Reinicie apenas a fase final se for necessário atualizar os confrontos.
 - Editar uma semifinal de forma que mude o finalista limpa os placares da final e da disputa de terceiro lugar para evitar resultados inconsistentes. O backup JSON inclui a fase final; backups antigos continuam compatíveis.
+
+## Modalidades e calendário automático (V4)
+
+Ao abrir, selecione a modalidade. Os dados de cada opção são mantidos separadamente no navegador; a versão anterior é reconhecida como pontos corridos + mata-mata.
+
+- **Pontos corridos + mata-mata:** jogo único entre todos os pares; os quatro primeiros disputam semifinais, final e terceiro lugar; os dois últimos jogam o Bostinha.
+- **Grupos A × B:** distribuição alternada para equilibrar o número de participantes. Apenas confrontos entre grupos. Os dois primeiros de cada grupo jogam semifinais cruzadas; o último de cada grupo joga o Bostinha. É necessário um mínimo de três times por grupo.
+- **Mata-mata direto:** fases eliminatórias até quatro semifinalistas; com número irregular de participantes, alguns avançam sem jogar. Com menos de quatro times não há duas semifinais completas.
+
+Cadastre os times em **Times**. O calendário gera os confrontos automaticamente e prioriza equipes que estão há mais partidas sem jogar. Ao incluir um time, os confrontos finalizados permanecem, e os pendentes são reorganizados. A ordem é uma heurística, não uma garantia de descanso uniforme em qualquer número de equipes.
+
+No mata-mata direto, novos participantes podem ser encaixados antes do início das semifinais. Se uma preliminar já tiver resultado, o novo time aguarda a fase seguinte; jogos já realizados permanecem registrados. Nos formatos com classificação, a admissão termina quando existe resultado na fase decisiva. A classificação é fechada somente após todos os jogos classificatórios.
+
+Os placares são locais ao navegador; exporte backups de cada modalidade. Para hospedar no GitHub Pages, envie index.html, style.css e app.js para a raiz do repositório.
