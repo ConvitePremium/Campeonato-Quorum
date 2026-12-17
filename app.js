@@ -225,7 +225,7 @@ function action(name,id){
  case 'next-knock':nextKnock();break;
  case 'knock-score':knockModal(id);break;
  case 'close-modal':closeModal();break;
- case 'new-team':teamModal();break;
+ case 'new-team':if(!canAddTeam()){notice('A fase decisiva já tem resultados. Não é possível adicionar outro time sem comprometer a chave.',true);break;}teamModal();break;
  case 'edit-team':teamModal(id);break;
  case 'new-game':gameModal();break;
  case 'edit-game':gameModal(id);break;
@@ -289,7 +289,7 @@ function startPlayoffs(){
  if(data.playoffs)return;
  if(data.mode==='knockout')return startKnock();const rows=calculate();if(!playoffSeed(rows))return notice('Cadastre pelo menos seis times (três por grupo).',true);
  const pending=data.games.filter(g=>!played(g)).length,unplayed=rows.filter(r=>!r.j).length;
- if(pending||unplayed)return notice('Conclua todos os jogos da primeira fase antes de iniciar o mata-mata.',true);const extra=(pending?' Existem '+pending+' jogos pendentes.':'')+(unplayed?' Há '+unplayed+' times sem partidas finalizadas.':'');
+ const extra=(pending?' Existem '+pending+' jogos pendentes, que não contarão na classificação.':'')+(unplayed?' Há '+unplayed+' times sem partidas finalizadas.':'');
  confirmAction('Iniciar mata-mata?',' '+(data.mode==='groups'?'Os dois primeiros de cada grupo e os últimos de cada grupo serão fixados na fase final.':'Os quatro primeiros e os dois últimos colocados da tabela atual serão fixados na fase final.')+''+extra+' Confirme somente se a classificação estiver pronta.','Iniciar fase final',()=>{data.playoffs=makePlayoffs(calculate());persist();notice('Mata-mata iniciado. Registre os placares na fase final.');},false);
 }
 function resetPlayoffs(){
